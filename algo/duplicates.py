@@ -190,7 +190,7 @@ def benchmark_duplicates(n_invoices: int = 5_000) -> dict[str, float]:
         Dict with ``hashmap_ms``, ``pairwise_ms``, and ``speedup``.
     """
     records = [
-        (f"Vendor_{i % 250}", f"2026-10-{(i % 28) + 1:02d}", round(10.0 + (i % 500) * 0.25, 2))
+        (f"Vendor_{i % 40}", f"2026-10-{(i % 10) + 1:02d}", round(10.0 + (i % 50) * 0.25, 2))
         for i in range(n_invoices)
     ]
 
