@@ -1,0 +1,21 @@
+# Byte-compiled / caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# SQLite databases and logs
+data/*.db
+data/*.sqlite
+data/*.sqlite3
+*.log
+
+# Environment / IDE
+.env
+.vscode/
+.idea/
