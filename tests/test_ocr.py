@@ -14,6 +14,7 @@ import config
 from config import IMAGES_DIR, LABELS_DIR, OCR_MIN_CONFIDENCE, resolve_tesseract_cmd
 from vision.ocr import (
     OCRComparisonReport,
+    OCRComparisonRow,
     OCREngine,
     OCRError,
     OCRResult,
@@ -25,7 +26,7 @@ from vision.ocr import (
     run_ocr,
     run_ocr_on_file,
 )
-from vision.preprocess import load_image, save_image
+from vision.preprocess import PreprocessingError, load_image, save_image
 
 
 def _fake_tesseract_dict(lines: list[list[tuple[str, float]]]) -> dict[str, list[Any]]:
@@ -122,9 +123,16 @@ def test_parse_tesseract_data_reconstruction_and_edge_cases() -> None:
         {"text": ["hi"]},
         {"text": "hi", "conf": [90]},
         {"text": ["hi"], "conf": "90"},
+        {"text": ["hi", "there"], "conf": [90]},
     ):
         with pytest.raises(OCRError):
             parse_tesseract_data(bad)  # type: ignore[arg-type]
+
+    # Boolean or NaN confidence entries are ignored rather than treated as 0/1
+    bool_nan = parse_tesseract_data({"text": ["bad_bool", "bad_nan", "good"], "conf": [True, "nan", 88.0]})
+    assert bool_nan[0] == "good"
+    assert bool_nan[1] == pytest.approx(88.0)
+    assert len(bool_nan[2]) == 1
 
 
 def test_compute_text_accuracy_and_rule_line_handling() -> None:
@@ -133,8 +141,8 @@ def test_compute_text_accuracy_and_rule_line_handling() -> None:
     assert compute_text_accuracy("HELLO", "") == (0.0, 0.0)
     assert compute_text_accuracy("", "HELLO") == (0.0, 0.0)
 
-    gt = "ACME CAFE\n----------------------------------------\nTOTAL: $10.00"
-    pred = "acme cafe\ntotal: $10.00"
+    gt = "ACME CAFE\n----------------------------------------\nTOTAL ~~~ $10.00"
+    pred = "acme cafe\ntotal $10.00"
     char_no_rules, word_no_rules = compute_text_accuracy(gt, pred, ignore_rule_lines=True)
     assert char_no_rules == pytest.approx(100.0)
     assert word_no_rules == pytest.approx(100.0)
@@ -143,10 +151,22 @@ def test_compute_text_accuracy_and_rule_line_handling() -> None:
     assert char_with_rules < 100.0
     assert word_with_rules < 100.0
 
+    # Long receipts (>= 200 chars) must not lose accuracy to SequenceMatcher autojunk
+    long_gt = (
+        "STAPLES OFFICE\nInvoice: ST-3309\nDate: 2026-10-06\nITEM QTY AMOUNT\n"
+        "Copy Paper Ream 3 $28.50\nGel Pens 12pk 2 $22.50\nBinder Clips 1 $4.50\n"
+        "SUBTOTAL: $55.50\nTAX: $4.72\nTOTAL: $60.22\nTHANK YOU FOR YOUR BUSINESS"
+    )
+    long_pred = long_gt.replace("Copy Paper Ream", "CopyPaperReam")
+    long_char, _ = compute_text_accuracy(long_gt, long_pred)
+    assert long_char > 95.0
+
     with pytest.raises(ValueError):
         compute_text_accuracy(123, "abc")  # type: ignore[arg-type]
     with pytest.raises(ValueError):
         compute_text_accuracy("abc", None)  # type: ignore[arg-type]
+    with pytest.raises(ValueError):
+        compute_text_accuracy("abc", "abc", ignore_rule_lines="yes")  # type: ignore[arg-type]
 
 
 def test_ocr_result_and_engine_validation_and_errors(
@@ -208,6 +228,14 @@ def test_ocr_result_and_engine_validation_and_errors(
     mock_engine = OCREngine()
     with pytest.raises(OCRError):
         mock_engine.recognize_image(sample_img, preprocess=False)
+
+    # Wrap PreprocessingError during preprocess=True as OCRError
+    def _raise_prep_error(*_args: Any, **_kwargs: Any) -> Any:
+        raise PreprocessingError("prep failed")
+
+    monkeypatch.setattr("vision.ocr.preprocess_image", _raise_prep_error)
+    with pytest.raises(OCRError):
+        mock_engine.recognize_image(sample_img, preprocess=True)
 
 
 def test_real_tesseract_ocr_improves_tilted_and_perspective_receipts() -> None:
@@ -323,7 +351,52 @@ def test_compare_ocr_preprocessing_and_cli_20_images_mocked(
     assert ocr_main(["--images-dir", str(empty_dir), "--labels-dir", str(lbl_dir)]) == 1
     assert ocr_main(["--images-dir", str(img_dir), "--labels-dir", str(lbl_dir), "--limit", "0"]) == 1
 
-    # Missing/corrupt label error path
+    # Missing/corrupt label error path and validation edge cases
+    with pytest.raises(ValueError):
+        compare_ocr_preprocessing("", lbl_dir)
+    with pytest.raises(ValueError):
+        compare_ocr_preprocessing(img_dir, "")
+    with pytest.raises(ValueError):
+        compare_ocr_preprocessing(img_dir, lbl_dir, preprocess_stage="")
+    with pytest.raises(ValueError):
+        compare_ocr_preprocessing(img_dir, lbl_dir, preprocess_stage=123)  # type: ignore[arg-type]
+    with pytest.raises(ValueError):
+        compare_ocr_preprocessing(img_dir, lbl_dir, ignore_rule_lines="no")  # type: ignore[arg-type]
+
     (lbl_dir / "r_01.json").write_text("{bad json", encoding="utf-8")
     with pytest.raises(OCRError):
         compare_ocr_preprocessing(img_dir, lbl_dir, limit=1)
+
+
+def test_format_comparison_table_dynamic_widths_and_deltas() -> None:
+    """Verify OCRComparisonRow deltas and dynamic column sizing for long receipt IDs."""
+    row = OCRComparisonRow(
+        receipt_id="SROIE_X51005442341_LONG",
+        condition="scanned_perspective",
+        raw_char_accuracy=80.0,
+        raw_word_accuracy=70.0,
+        raw_confidence=65.0,
+        prep_char_accuracy=95.5,
+        prep_word_accuracy=90.0,
+        prep_confidence=92.5,
+    )
+    assert row.char_accuracy_delta == pytest.approx(15.5)
+    assert row.word_accuracy_delta == pytest.approx(20.0)
+    assert row.confidence_delta == pytest.approx(27.5)
+
+    report = OCRComparisonReport(
+        rows=(row,),
+        preprocess_stage="deskewed",
+        ignore_rule_lines=True,
+    )
+    table = format_comparison_table(report)
+    assert "SROIE_X51005442341_LONG" in table
+    assert "scanned_perspective" in table
+    lines = table.splitlines()
+    # Header, divider, data row, and MEAN row must align cleanly
+    assert len(lines[1]) == len(lines[2]) == len(lines[4]) == len(lines[6])
+
+    empty_report = OCRComparisonReport(rows=(), preprocess_stage="deskewed", ignore_rule_lines=True)
+    empty_table = format_comparison_table(empty_report)
+    assert "n=0" in empty_table
+    assert "MEAN" in empty_table

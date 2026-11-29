@@ -53,6 +53,7 @@ _SUPPORTED_IMAGE_SUFFIXES: frozenset[str] = frozenset(
     {".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff"}
 )
 _SUPPORTED_PREPROCESS_STAGES: frozenset[str] = frozenset({"deskewed", "thresholded"})
+_RULE_CHAR_SET: frozenset[str] = frozenset({"-", "_", "=", "*", "~"})
 _RULE_LINE_RE = re.compile(r"^\s*[-_=*~]{3,}\s*$", re.MULTILINE)
 
 
@@ -90,6 +91,7 @@ class OCRResult:
     source_path: str | None = None
 
     def __post_init__(self) -> None:
+        """Validate and clamp OCRResult fields after initialization."""
         if not isinstance(self.text, str):
             raise ValueError(f"text must be str, got {type(self.text).__name__}.")
         if isinstance(self.confidence, bool) or not isinstance(self.confidence, (int, float)):
@@ -209,14 +211,19 @@ def _safe_int(values: Sequence[Any] | None, idx: int, default: int = 0) -> int:
     """Safely extract an integer field from Tesseract output columns."""
     if values is None or idx >= len(values):
         return default
+    raw = values[idx]
+    if isinstance(raw, bool):
+        return default
     try:
-        return int(float(values[idx]))
+        return int(float(raw))
     except (TypeError, ValueError):
         return default
 
 
 def _safe_float(value: Any, default: float = -1.0) -> float:
-    """Safely parse a numeric confidence value."""
+    """Safely parse a finite numeric confidence value (rejecting booleans)."""
+    if isinstance(value, bool):
+        return default
     try:
         parsed = float(value)
     except (TypeError, ValueError):
@@ -272,8 +279,12 @@ def parse_tesseract_data(data: Mapping[str, Sequence[Any]]) -> tuple[str, float,
         raise OCRError("Tesseract output 'text' field must be a sequence.")
     if not isinstance(confs, Sequence) or isinstance(confs, (str, bytes)):
         raise OCRError("Tesseract output 'conf' field must be a sequence.")
+    if len(texts) != len(confs):
+        raise OCRError(
+            f"Tesseract output 'text' and 'conf' lengths must match, got {len(texts)} vs {len(confs)}."
+        )
 
-    count = min(len(texts), len(confs))
+    count = len(texts)
     if count == 0:
         return "", 0.0, []
 
@@ -335,7 +346,7 @@ def _normalize_text_for_eval(text: str, *, ignore_rule_lines: bool = True) -> st
         cleaned = _RULE_LINE_RE.sub("", cleaned)
     tokens = cleaned.lower().split()
     if ignore_rule_lines:
-        tokens = [tok for tok in tokens if not (len(tok) >= 3 and set(tok) <= {"-", "_", "=", "*"})]
+        tokens = [tok for tok in tokens if not (len(tok) >= 3 and set(tok) <= _RULE_CHAR_SET)]
     return " ".join(tokens)
 
 
@@ -357,10 +368,14 @@ def compute_text_accuracy(
         Tuple of ``(char_accuracy_pct, word_accuracy_pct)``.
 
     Raises:
-        ValueError: If either input is not a string.
+        ValueError: If inputs are invalid types.
     """
     if not isinstance(ground_truth, str) or not isinstance(predicted, str):
         raise ValueError("ground_truth and predicted must both be strings.")
+    if not isinstance(ignore_rule_lines, bool):
+        raise ValueError(
+            f"ignore_rule_lines must be a bool, got {type(ignore_rule_lines).__name__}."
+        )
 
     gt_norm = _normalize_text_for_eval(ground_truth, ignore_rule_lines=ignore_rule_lines)
     pred_norm = _normalize_text_for_eval(predicted, ignore_rule_lines=ignore_rule_lines)
@@ -370,10 +385,12 @@ def compute_text_accuracy(
     if not gt_norm or not pred_norm:
         return 0.0, 0.0
 
-    char_accuracy = SequenceMatcher(None, gt_norm, pred_norm).ratio() * 100.0
+    # Disable SequenceMatcher autojunk heuristic so frequent characters/tokens in
+    # long receipts (>= 200 items) are never misclassified as junk.
+    char_accuracy = SequenceMatcher(None, gt_norm, pred_norm, autojunk=False).ratio() * 100.0
     gt_words = gt_norm.split()
     pred_words = pred_norm.split()
-    word_accuracy = SequenceMatcher(None, gt_words, pred_words).ratio() * 100.0
+    word_accuracy = SequenceMatcher(None, gt_words, pred_words, autojunk=False).ratio() * 100.0
     return char_accuracy, word_accuracy
 
 
@@ -390,6 +407,7 @@ class OCREngine:
         preprocess_stage: str = "deskewed",
         padding_px: int = OCR_BORDER_PADDING_PX,
     ) -> None:
+        """Initialize Tesseract OCR settings and preprocessing defaults."""
         if not isinstance(lang, str) or not lang.strip():
             raise ValueError("lang must be a non-empty string.")
         normalized_stage = preprocess_stage.strip().lower() if isinstance(preprocess_stage, str) else ""
@@ -477,7 +495,11 @@ class OCREngine:
         used_stage = "raw"
 
         if preprocess:
-            prep_result = preprocess_image(valid_image)
+            try:
+                prep_result = preprocess_image(valid_image)
+            except PreprocessingError as exc:
+                logger.error("OpenCV preprocessing failed prior to OCR: %s", exc)
+                raise OCRError(f"Image preprocessing failed before OCR: {exc}") from exc
             target_image = self._select_preprocessed_image(prep_result, stage)
             skew_angle = prep_result.skew_angle
             perspective_applied = prep_result.perspective_applied
@@ -633,6 +655,18 @@ def compare_ocr_preprocessing(
         ValueError: If ``limit`` is invalid.
         OCRError: If no images are found or OCR fails.
     """
+    for name, raw_dir in (("images_dir", images_dir), ("labels_dir", labels_dir)):
+        if isinstance(raw_dir, str):
+            if not raw_dir.strip():
+                raise ValueError(f"{name} must be a non-empty path.")
+        elif not isinstance(raw_dir, Path):
+            raise ValueError(f"{name} must be Path or str, got {type(raw_dir).__name__}.")
+
+    if not isinstance(ignore_rule_lines, bool):
+        raise ValueError(
+            f"ignore_rule_lines must be a bool, got {type(ignore_rule_lines).__name__}."
+        )
+
     img_dir = Path(images_dir)
     lbl_dir = Path(labels_dir)
     if not img_dir.is_dir():
@@ -652,7 +686,12 @@ def compare_ocr_preprocessing(
         image_paths = image_paths[:limit]
 
     active_engine = engine if engine is not None else OCREngine()
-    effective_stage = preprocess_stage.strip().lower() if preprocess_stage else active_engine.preprocess_stage
+    if preprocess_stage is not None:
+        if not isinstance(preprocess_stage, str):
+            raise ValueError("preprocess_stage must be a string.")
+        effective_stage = preprocess_stage.strip().lower()
+    else:
+        effective_stage = active_engine.preprocess_stage
     if effective_stage not in _SUPPORTED_PREPROCESS_STAGES:
         raise ValueError(
             f"preprocess_stage must be one of {sorted(_SUPPORTED_PREPROCESS_STAGES)}, "
@@ -713,8 +752,10 @@ def compare_ocr_preprocessing(
 
 def format_comparison_table(report: OCRComparisonReport) -> str:
     """Format an ``OCRComparisonReport`` as a readable fixed-width results table."""
+    id_width = max([12, *(len(row.receipt_id) for row in report.rows)])
+    cond_width = max([15, *(len(row.condition) for row in report.rows)])
     header = (
-        f"{'Receipt':<12} {'Condition':<15} "
+        f"{'Receipt':<{id_width}} {'Condition':<{cond_width}} "
         f"{'RawChar%':>8} {'PrepChar%':>9} {'dChar':>7} "
         f"{'RawWord%':>8} {'PrepWord%':>9} {'dWord':>7} "
         f"{'RawConf':>8} {'PrepConf':>8} {'dConf':>7}"
@@ -729,7 +770,7 @@ def format_comparison_table(report: OCRComparisonReport) -> str:
     ]
     for row in report.rows:
         lines.append(
-            f"{row.receipt_id:<12} {row.condition:<15} "
+            f"{row.receipt_id:<{id_width}} {row.condition:<{cond_width}} "
             f"{row.raw_char_accuracy:7.2f}% {row.prep_char_accuracy:8.2f}% {row.char_accuracy_delta:+6.2f}% "
             f"{row.raw_word_accuracy:7.2f}% {row.prep_word_accuracy:8.2f}% {row.word_accuracy_delta:+6.2f}% "
             f"{row.raw_confidence:8.2f} {row.prep_confidence:8.2f} {row.confidence_delta:+7.2f}"
@@ -741,7 +782,7 @@ def format_comparison_table(report: OCRComparisonReport) -> str:
     lines.extend(
         [
             divider,
-            f"{'MEAN':<12} {'all':<15} "
+            f"{'MEAN':<{id_width}} {'all':<{cond_width}} "
             f"{report.mean_raw_char_accuracy:7.2f}% {report.mean_prep_char_accuracy:8.2f}% {mean_d_char:+6.2f}% "
             f"{report.mean_raw_word_accuracy:7.2f}% {report.mean_prep_word_accuracy:8.2f}% {mean_d_word:+6.2f}% "
             f"{report.mean_raw_confidence:8.2f} {report.mean_prep_confidence:8.2f} {mean_d_conf:+7.2f}",
