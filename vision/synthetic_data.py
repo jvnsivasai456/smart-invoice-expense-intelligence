@@ -504,6 +504,11 @@ def render_synthetic_receipt(spec: SyntheticReceiptSpec) -> tuple[np.ndarray, di
         img = _add_noise_and_lighting(paper, rng, shadow_strength=0.38, gaussian_sigma=9.0, speckle_prob=0.004)
     elif spec.condition == "scanned_tilted":
         noisy_paper = _add_noise_and_lighting(paper, rng, shadow_strength=0.14, gaussian_sigma=4.0, speckle_prob=0.001)
+        # Keep the outermost 2px frame speckle-free so BORDER_REPLICATE does not streak a border speck.
+        noisy_paper[:2, :] = paper[:2, :]
+        noisy_paper[-2:, :] = paper[-2:, :]
+        noisy_paper[:, :2] = paper[:, :2]
+        noisy_paper[:, -2:] = paper[:, -2:]
         ph, pw = noisy_paper.shape[:2]
         rot_m = cv2.getRotationMatrix2D((pw / 2.0, ph / 2.0), spec.angle_deg, 1.0)
         img = cv2.warpAffine(

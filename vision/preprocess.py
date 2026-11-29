@@ -30,11 +30,15 @@ from config import (
     PREPROCESS_CANNY_HIGH,
     PREPROCESS_CANNY_LOW,
     PREPROCESS_CONTOUR_MIN_AREA_RATIO,
+    PREPROCESS_CONTOUR_MIN_CONTRAST,
     PREPROCESS_DESKEW_MAX_ANGLE,
     PREPROCESS_DESKEW_MIN_ANGLE,
     PREPROCESS_GAUSSIAN_KSIZE,
     PREPROCESS_MEDIAN_KSIZE,
+    PREPROCESS_MIN_DIMENSION,
     PREPROCESS_SAMPLE_COUNT,
+    PREPROCESS_SKEW_ADAPTIVE_BLOCK_SIZE,
+    PREPROCESS_SKEW_ADAPTIVE_C,
     SAMPLES_DIR,
     get_logger,
 )
@@ -95,8 +99,13 @@ def _validate_image(image: np.ndarray, min_dim: int = 2) -> np.ndarray:
         )
     if image.dtype == np.uint8:
         return image
-    if np.issubdtype(image.dtype, np.floating) and float(np.nanmax(image)) <= 1.0 and float(np.nanmin(image)) >= 0.0:
-        return np.clip(image * 255.0, 0.0, 255.0).astype(np.uint8)
+    if np.issubdtype(image.dtype, np.floating):
+        if not np.all(np.isfinite(image)):
+            raise ValueError("Floating-point image must contain only finite values (no NaN or Inf).")
+        max_val = float(np.max(image))
+        min_val = float(np.min(image))
+        if min_val >= 0.0 and max_val <= 1.0:
+            return np.clip(image * 255.0, 0.0, 255.0).astype(np.uint8)
     return np.clip(image, 0, 255).astype(np.uint8)
 
 
@@ -283,15 +292,13 @@ def order_contour_points(points: np.ndarray) -> np.ndarray:
     if not np.all(np.isfinite(arr)):
         raise ValueError("Corner points must contain finite coordinates.")
 
-    ordered = np.zeros((4, 2), dtype=np.float32)
-    coord_sum = arr.sum(axis=1)
-    coord_diff = np.diff(arr, axis=1).reshape(4)
+    center = arr.mean(axis=0)
+    angles = np.arctan2(arr[:, 1] - center[1], arr[:, 0] - center[0])
+    clockwise = arr[np.argsort(angles)]
 
-    ordered[0] = arr[int(np.argmin(coord_sum))]   # top-left
-    ordered[2] = arr[int(np.argmax(coord_sum))]   # bottom-right
-    ordered[1] = arr[int(np.argmin(coord_diff))]  # top-right
-    ordered[3] = arr[int(np.argmax(coord_diff))]  # bottom-left
-    return ordered
+    # Rotate cyclic clockwise ordering so top-left (minimum x + y) is index 0 -> [tl, tr, br, bl].
+    tl_idx = int(np.argmin(clockwise.sum(axis=1)))
+    return np.roll(clockwise, -tl_idx, axis=0).astype(np.float32)
 
 
 def _is_image_border_contour(
@@ -307,11 +314,50 @@ def _is_image_border_contour(
     return near_left and near_right and near_top and near_bottom
 
 
+def _has_background_contrast(
+    image: np.ndarray,
+    quad: np.ndarray,
+    min_contrast: float = PREPROCESS_CONTOUR_MIN_CONTRAST,
+) -> bool:
+    """Verify that a candidate quadrilateral separates distinct interior/exterior regions.
+
+    Prevents interior bordered tables or boxes printed inside a full-frame receipt
+    from being misidentified as the outer receipt boundary.
+    """
+    height, width = image.shape[:2]
+    mask = np.zeros((height, width), dtype=np.uint8)
+    pts = np.round(quad).astype(np.int32).reshape((-1, 1, 2))
+    cv2.fillPoly(mask, [pts], 255)
+
+    band_px = max(5, min(height, width) // 80)
+    k_small = cv2.getStructuringElement(cv2.MORPH_RECT, (5, 5))
+    k_large = cv2.getStructuringElement(cv2.MORPH_RECT, (band_px * 2 + 1, band_px * 2 + 1))
+
+    inner_band = cv2.subtract(cv2.erode(mask, k_small), cv2.erode(mask, k_large))
+    outer_band = cv2.subtract(cv2.dilate(mask, k_large), cv2.dilate(mask, k_small))
+
+    inner_idx = inner_band > 0
+    outer_idx = outer_band > 0
+    if int(np.sum(outer_idx)) < 50 or int(np.sum(inner_idx)) < 50:
+        return False
+
+    if image.ndim == 3 and image.shape[2] >= 3:
+        in_med = np.median(image[inner_idx][:, :3], axis=0)
+        out_med = np.median(image[outer_idx][:, :3], axis=0)
+        return float(np.linalg.norm(in_med - out_med)) >= min_contrast
+
+    gray = to_grayscale(image)
+    in_med_gray = float(np.median(gray[inner_idx]))
+    out_med_gray = float(np.median(gray[outer_idx]))
+    return abs(in_med_gray - out_med_gray) >= min_contrast
+
+
 def _extract_best_quad_from_contours(
     contours: list[np.ndarray],
     width: int,
     height: int,
     min_area: float,
+    source_image: np.ndarray | None = None,
 ) -> tuple[np.ndarray, float] | None:
     """Search contours sorted by area for the largest convex 4-corner polygon."""
     best_quad: np.ndarray | None = None
@@ -329,6 +375,8 @@ def _extract_best_quad_from_contours(
             if len(approx) == 4 and cv2.isContourConvex(approx):
                 ordered = order_contour_points(approx)
                 if _is_image_border_contour(ordered, width, height) and area > 0.96 * width * height:
+                    break
+                if source_image is not None and not _has_background_contrast(source_image, ordered):
                     break
                 if area > best_area:
                     best_quad = ordered
@@ -392,7 +440,8 @@ def find_receipt_contour(
     if isinstance(min_area_ratio, bool) or not (0.0 < min_area_ratio <= 1.0):
         raise ValueError(f"min_area_ratio must be in (0, 1], got {min_area_ratio}.")
 
-    gray = to_grayscale(image)
+    valid = _validate_image(image)
+    gray = to_grayscale(valid)
     height, width = gray.shape
     min_area = float(height * width) * min_area_ratio
 
@@ -406,7 +455,7 @@ def find_receipt_contour(
         edges_closed, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
     )
     edge_match = _extract_best_quad_from_contours(
-        list(edge_contours), width, height, min_area
+        list(edge_contours), width, height, min_area, source_image=valid
     )
 
     # Pass 2: Bright-receipt-on-dark-background segmentation via Otsu threshold,
@@ -417,7 +466,7 @@ def find_receipt_contour(
         otsu_closed, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
     )
     otsu_match = _extract_best_quad_from_contours(
-        list(otsu_contours), width, height, min_area
+        list(otsu_contours), width, height, min_area, source_image=valid
     )
     if otsu_match is not None:
         grad_x = cv2.Sobel(blurred, cv2.CV_32F, 1, 0, ksize=3)
@@ -464,7 +513,7 @@ def four_point_perspective_transform(
     height_left = float(np.linalg.norm(tl - bl))
     max_height = int(round(max(height_right, height_left)))
 
-    if max_width < 2 or max_height < 2:
+    if max_width < 2 or max_height < 2 or float(cv2.contourArea(rect)) < 4.0:
         raise ValueError(
             f"Degenerate perspective target dimensions: {max_width}x{max_height}."
         )
@@ -547,20 +596,28 @@ def estimate_skew_angle(
         raise ValueError(f"max_angle must be in (0, 90], got {max_angle}.")
 
     gray = to_grayscale(image)
-    blurred = cv2.GaussianBlur(gray, (3, 3), 0)
+    denoised = cv2.medianBlur(gray, 3)
 
-    # Determine whether background is light (paper) or dark so foreground text is white.
-    border_pixels = np.concatenate(
-        [blurred[0, :], blurred[-1, :], blurred[:, 0], blurred[:, -1]]
+    # Use local adaptive thresholding so smooth shadow gradients do not create false
+    # foreground regions. Detect polarity via 85th percentile (bright paper vs dark invert).
+    thresh_type = (
+        cv2.THRESH_BINARY_INV if float(np.percentile(denoised, 85)) >= 127.0 else cv2.THRESH_BINARY
     )
-    thresh_flag = (
-        cv2.THRESH_BINARY_INV if float(np.median(border_pixels)) >= 127.0 else cv2.THRESH_BINARY
+    binary = cv2.adaptiveThreshold(
+        denoised,
+        255,
+        cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
+        thresh_type,
+        PREPROCESS_SKEW_ADAPTIVE_BLOCK_SIZE,
+        PREPROCESS_SKEW_ADAPTIVE_C,
     )
-    _, binary = cv2.threshold(blurred, 0, 255, thresh_flag | cv2.THRESH_OTSU)
+    open_kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (2, 2))
+    cleaned = cv2.morphologyEx(binary, cv2.MORPH_OPEN, open_kernel)
 
-    # Connect characters horizontally into text-line bands.
-    horiz_kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (21, 3))
-    dilated = cv2.dilate(binary, horiz_kernel, iterations=1)
+    # Connect characters horizontally into text-line bands (width-scaled for small/large scans).
+    kx = max(15, min(45, (gray.shape[1] // 40) | 1))
+    horiz_kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (kx, 3))
+    dilated = cv2.dilate(cleaned, horiz_kernel, iterations=1)
 
     # Primary estimator: Hough line segments on dilated text-line edges.
     edges = cv2.Canny(dilated, 50, 150)
@@ -749,7 +806,7 @@ def preprocess_image(
     Returns:
         PreprocessResult containing intermediate and final images plus metadata.
     """
-    original = _validate_image(image).copy()
+    original = _validate_image(image, min_dim=PREPROCESS_MIN_DIMENSION).copy()
 
     if apply_perspective_crop:
         cropped, perspective_applied, contour_points = crop_receipt_with_perspective(original)
@@ -845,6 +902,7 @@ def create_before_after_comparison(
     valid_after = _validate_image(after)
 
     def _to_bgr(img: np.ndarray) -> np.ndarray:
+        """Convert 2D or multi-channel image arrays to 3-channel BGR."""
         if img.ndim == 2:
             return cv2.cvtColor(img, cv2.COLOR_GRAY2BGR)
         if img.shape[2] == 1:
@@ -854,6 +912,7 @@ def create_before_after_comparison(
         return img
 
     def _resize_to_height(img: np.ndarray, height_px: int) -> np.ndarray:
+        """Proportionally resize an image to target height."""
         h, w = img.shape[:2]
         scale = height_px / float(h)
         new_w = max(1, int(round(w * scale)))
@@ -890,11 +949,16 @@ def save_before_after_samples(
     Args:
         image_paths: List of input receipt image paths.
         output_dir: Destination directory for sample outputs.
-        limit: Maximum number of samples to save.
+        limit: Maximum number of samples to save (must be >= 1).
 
     Returns:
         List of metadata dictionaries describing saved sample files.
+
+    Raises:
+        ValueError: If limit is not a positive integer.
     """
+    if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
+        raise ValueError(f"limit must be a positive integer >= 1, got {limit!r}.")
     output_dir.mkdir(parents=True, exist_ok=True)
     summaries: list[dict[str, str | float | bool]] = []
 
@@ -956,6 +1020,9 @@ def main(argv: list[str] | None = None) -> int:
         help="Number of sample images to export.",
     )
     args = parser.parse_args(argv)
+    if args.limit < 1:
+        logger.error("--limit must be >= 1, got %d.", args.limit)
+        return 1
 
     image_paths = sorted(
         p for p in args.input_dir.glob("*") if p.suffix.lower() in {".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff"}
@@ -967,7 +1034,7 @@ def main(argv: list[str] | None = None) -> int:
     summaries = save_before_after_samples(
         image_paths=image_paths,
         output_dir=args.samples_dir,
-        limit=max(1, args.limit),
+        limit=args.limit,
     )
     logger.info("Completed preprocessing for %d sample(s) into %s.", len(summaries), args.samples_dir)
     return 0

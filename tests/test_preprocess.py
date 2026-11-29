@@ -103,9 +103,14 @@ def test_to_grayscale_conversions_and_validation() -> None:
         np.zeros((1, 1), dtype=np.uint8),
         np.zeros((10, 10, 2), dtype=np.uint8),
         np.zeros((10, 10), dtype=np.bool_),
+        np.full((30, 30), np.nan, dtype=np.float32),
+        np.full((30, 30), np.inf, dtype=np.float32),
     ):
         with pytest.raises(ValueError):
             to_grayscale(bad_input)  # type: ignore[arg-type]
+
+    with pytest.raises(ValueError):
+        preprocess_image(np.full((15, 15, 3), 240, dtype=np.uint8))
 
 
 def test_denoise_image_reduces_noise_across_methods() -> None:
@@ -174,10 +179,22 @@ def test_order_contour_points_and_perspective_crop() -> None:
     ordered_3d = order_contour_points(pts.reshape(4, 1, 2))
     assert np.allclose(ordered_3d, ordered)
 
+    # Tilted trapezoid where argmin(x+y) and argmin(y-x) collide in naive heuristic
+    tilted_quad = np.array([[300, 100], [450, 280], [250, 480], [120, 290]], dtype=np.float32)
+    ordered_tilted = order_contour_points(tilted_quad)
+    unique_vertices = {(float(x), float(y)) for x, y in ordered_tilted}
+    assert len(unique_vertices) == 4
+    assert np.allclose(ordered_tilted[0], [300.0, 100.0])
+
     with pytest.raises(ValueError):
         order_contour_points(np.zeros((3, 2), dtype=np.float32))
     with pytest.raises(ValueError):
         order_contour_points(np.array([[0, 0], [1, 0], [1, 1], [np.nan, 1]]))
+    with pytest.raises(ValueError):
+        four_point_perspective_transform(
+            np.full((200, 200, 3), 255, dtype=np.uint8),
+            np.array([[0, 0], [50, 50], [100, 100], [150, 150]], dtype=np.float32),
+        )
 
     # Perspective receipt on dark desk
     spec = SyntheticReceiptSpec(
@@ -220,6 +237,14 @@ def test_order_contour_points_and_perspective_crop() -> None:
     _, shadow_applied, _ = crop_receipt_with_perspective(shadow_img)
     assert shadow_applied is False
 
+    # Full-frame receipt containing a large interior bordered table should NOT crop to the table
+    framed_receipt = np.full((900, 700, 3), 245, dtype=np.uint8)
+    cv2.putText(framed_receipt, "ACME CORP INVOICE", (60, 70), cv2.FONT_HERSHEY_DUPLEX, 1.0, (20, 20, 20), 2)
+    cv2.rectangle(framed_receipt, (50, 180), (650, 680), (25, 25, 25), 3)
+    cv2.putText(framed_receipt, "TOTAL: $50.00", (60, 780), cv2.FONT_HERSHEY_DUPLEX, 0.9, (20, 20, 20), 2)
+    _, table_cropped, _ = crop_receipt_with_perspective(framed_receipt)
+    assert table_cropped is False
+
     # Uniform blank image has no receipt contour
     blank = np.full((200, 200, 3), 240, dtype=np.uint8)
     assert find_receipt_contour(blank) is None
@@ -230,7 +255,7 @@ def test_order_contour_points_and_perspective_crop() -> None:
         four_point_perspective_transform(img, np.array([[10, 10], [10, 10], [10, 10], [10, 10]]))
 
 
-@pytest.mark.parametrize("applied_tilt", [8.5, -10.5, 5.0])
+@pytest.mark.parametrize("applied_tilt", [8.5, -10.5, 5.0, -25.0, 30.0])
 def test_skew_estimation_and_deskew_correction(applied_tilt: float) -> None:
     """Verify skew estimation recovers tilt direction/magnitude and deskew levels text."""
     tilted = _make_text_canvas(width=700, height=450, angle_deg=applied_tilt)
@@ -241,6 +266,20 @@ def test_skew_estimation_and_deskew_correction(applied_tilt: float) -> None:
     assert abs(corrected_angle - (-applied_tilt)) <= 1.5
     residual = estimate_skew_angle(deskewed)
     assert abs(residual) <= 1.5
+
+
+def test_skew_estimation_robust_to_uneven_shadow_and_edge_speckles() -> None:
+    """Verify adaptive skew estimator ignores shadow gradients and deskew avoids border streaks."""
+    for receipt_idx in (3, 9, 14, 18, 21):
+        img = load_image(IMAGES_DIR / f"receipt_{receipt_idx:02d}.png")
+        estimated = estimate_skew_angle(img)
+        assert abs(estimated) <= 1.0, f"receipt_{receipt_idx:02d} false skew={estimated}"
+
+    # Verify deskew_image keeps expanded margins free of mirrored text artifacts
+    clean = _make_text_canvas(width=600, height=400, angle_deg=0.0)
+    rotated, applied = deskew_image(clean, angle=7.0)
+    assert applied == pytest.approx(7.0)
+    assert int(np.min(rotated[:, -5:])) > 150
 
 
 def test_deskew_skips_straight_images_and_validates_inputs() -> None:
@@ -283,6 +322,8 @@ def test_image_io_and_full_preprocess_pipeline(tmp_path: Path) -> None:
     summaries = save_before_after_samples([src_path], output_dir=tmp_path / "samples", limit=5)
     assert len(summaries) == 1
     assert Path(str(summaries[0]["comparison"])).exists()
+    with pytest.raises(ValueError):
+        save_before_after_samples([src_path], output_dir=tmp_path / "samples", limit=0)
 
     # Error paths for I/O
     with pytest.raises(FileNotFoundError):
@@ -359,3 +400,4 @@ def test_preprocess_cli_entrypoint(tmp_path: Path) -> None:
     assert (out_samples / "sample_01_sample_a_before.png").exists()
     assert (out_samples / "sample_01_sample_a_after.png").exists()
     assert (out_samples / "sample_01_sample_a_comparison.png").exists()
+    assert preprocess_main(["--input-dir", str(in_dir), "--samples-dir", str(out_samples), "--limit", "0"]) == 1
