@@ -4,11 +4,17 @@ from __future__ import annotations
 
 import math
 import sqlite3
+import sys
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Iterator
+
+if __package__ in (None, ""):
+    _ROOT_DIR = str(Path(__file__).resolve().parent.parent)
+    if _ROOT_DIR not in sys.path:
+        sys.path.insert(0, _ROOT_DIR)
 
 from config import (
     DB_PATH,
@@ -78,22 +84,57 @@ def _validate_non_negative(value: float | None, field_name: str) -> float | None
         Float value or None.
 
     Raises:
-        ValueError: If value is negative, NaN, infinite, or boolean.
+        ValueError: If value is negative, NaN, infinite, boolean, or non-numeric.
     """
     if value is None:
         return None
     if isinstance(value, bool):
         raise ValueError(f"{field_name} must be numeric, not bool.")
-    numeric = float(value)
+    try:
+        numeric = float(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{field_name} must be numeric, got {value!r}.") from exc
     if not math.isfinite(numeric) or numeric < 0:
         raise ValueError(f"{field_name} must be a finite non-negative number, got {value}.")
     return numeric
+
+
+def _validate_required_non_negative(value: float, field_name: str) -> float:
+    """Validate that a required numeric value is not None, finite, and non-negative."""
+    result = _validate_non_negative(value, field_name)
+    if result is None:
+        raise ValueError(f"{field_name} cannot be None.")
+    return result
 
 
 def _validate_positive_id(value: int, field_name: str) -> int:
     """Validate that a foreign/primary key ID is a positive integer."""
     if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
         raise ValueError(f"{field_name} must be a positive integer, got {value}.")
+    return value
+
+
+def _validate_optional_text(value: str | None, field_name: str) -> str | None:
+    """Validate an optional string field, stripping whitespace or returning None."""
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValueError(f"{field_name} must be a string or None, got {type(value).__name__}.")
+    stripped = value.strip()
+    return stripped or None
+
+
+def _validate_bool(value: Any, field_name: str) -> bool:
+    """Validate that a flag field is strictly a boolean."""
+    if not isinstance(value, bool):
+        raise ValueError(f"{field_name} must be a bool, got {type(value).__name__}.")
+    return value
+
+
+def _validate_non_negative_int(value: int, field_name: str) -> int:
+    """Validate that an integer parameter (e.g., limit/offset) is >= 0 and not a bool."""
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise ValueError(f"{field_name} must be a non-negative integer, got {value}.")
     return value
 
 
@@ -109,9 +150,9 @@ class Vendor:
     def __post_init__(self) -> None:
         """Normalize and validate vendor fields."""
         self.name = _validate_non_empty_text(self.name, "vendor.name")
-        if self.category_hint is not None:
-            stripped = self.category_hint.strip()
-            self.category_hint = stripped or None
+        self.category_hint = _validate_optional_text(
+            self.category_hint, "vendor.category_hint"
+        )
 
 
 @dataclass(slots=True)
@@ -126,6 +167,9 @@ class Category:
     def __post_init__(self) -> None:
         """Normalize and validate category fields."""
         self.name = _validate_non_empty_text(self.name, "category.name")
+        self.description = _validate_optional_text(
+            self.description, "category.description"
+        )
 
 
 @dataclass(slots=True)
@@ -144,17 +188,22 @@ class InvoiceItem:
         self.description = _validate_non_empty_text(self.description, "item.description")
         if isinstance(self.quantity, bool):
             raise ValueError("item.quantity must be numeric, not bool.")
-        self.quantity = float(self.quantity)
+        try:
+            self.quantity = float(self.quantity)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"item.quantity must be numeric, got {self.quantity!r}.") from exc
         if not math.isfinite(self.quantity) or self.quantity <= 0:
             raise ValueError(
                 f"item.quantity must be a finite positive number, got {self.quantity}."
             )
-        self.unit_price = float(_validate_non_negative(self.unit_price, "item.unit_price"))
+        self.unit_price = _validate_required_non_negative(
+            self.unit_price, "item.unit_price"
+        )
         if self.line_total is None:
             self.line_total = round(self.quantity * self.unit_price, 2)
         else:
-            self.line_total = float(
-                _validate_non_negative(self.line_total, "item.line_total")
+            self.line_total = _validate_required_non_negative(
+                self.line_total, "item.line_total"
             )
 
 
@@ -186,14 +235,32 @@ class Invoice:
         self.vendor_id = _validate_positive_id(self.vendor_id, "vendor_id")
         self.category_id = _validate_positive_id(self.category_id, "category_id")
         self.invoice_date = _validate_iso_date(self.invoice_date)
-        self.total = float(_validate_non_negative(self.total, "invoice.total"))
+        self.total = _validate_required_non_negative(self.total, "invoice.total")
         self.subtotal = _validate_non_negative(self.subtotal, "invoice.subtotal")
-        self.tax = float(_validate_non_negative(self.tax, "invoice.tax"))
+        self.tax = _validate_required_non_negative(self.tax, "invoice.tax")
         self.currency = _validate_non_empty_text(self.currency, "invoice.currency").upper()
+        self.invoice_number = _validate_optional_text(
+            self.invoice_number, "invoice.invoice_number"
+        )
+        self.image_path = _validate_optional_text(self.image_path, "invoice.image_path")
+        if self.raw_text is not None and not isinstance(self.raw_text, str):
+            raise ValueError(
+                f"invoice.raw_text must be a string or None, got {type(self.raw_text).__name__}."
+            )
+        self.is_anomaly = _validate_bool(self.is_anomaly, "invoice.is_anomaly")
+        self.anomaly_reason = _validate_optional_text(
+            self.anomaly_reason, "invoice.anomaly_reason"
+        )
+        self.notes = _validate_optional_text(self.notes, "invoice.notes")
         if self.ocr_confidence is not None:
             if isinstance(self.ocr_confidence, bool):
                 raise ValueError("ocr_confidence must be numeric, not bool.")
-            self.ocr_confidence = float(self.ocr_confidence)
+            try:
+                self.ocr_confidence = float(self.ocr_confidence)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(
+                    f"ocr_confidence must be numeric, got {self.ocr_confidence!r}."
+                ) from exc
             if not math.isfinite(self.ocr_confidence) or not (
                 0.0 <= self.ocr_confidence <= 100.0
             ):
@@ -205,6 +272,7 @@ class Invoice:
 class DatabaseManager:
     """Manages SQLite connections, schema initialization, CRUD, and analytics queries."""
 
+    _SQLITE_IN_CHUNK_SIZE: int = 500
     _ALLOWED_INVOICE_UPDATE_FIELDS: frozenset[str] = frozenset(
         {
             "vendor_id",
@@ -265,34 +333,44 @@ class DatabaseManager:
             Active sqlite3.Connection with Row factory enabled.
 
         Raises:
-            DatabaseError: If a SQLite error occurs during the transaction.
+            DatabaseError: If a SQLite error occurs during connection or transaction.
         """
-        if self._is_memory:
-            if self._memory_conn is None:
-                self._memory_conn = sqlite3.connect(":memory:")
-                self._memory_conn.row_factory = sqlite3.Row
-            conn = self._memory_conn
-            close_on_exit = False
-        else:
-            db_file = Path(self.db_path)
-            db_file.parent.mkdir(parents=True, exist_ok=True)
-            conn = sqlite3.connect(db_file)
-            conn.row_factory = sqlite3.Row
-            close_on_exit = True
-
+        conn: sqlite3.Connection | None = None
+        close_on_exit = False
         try:
+            if self._is_memory:
+                if self._memory_conn is None:
+                    self._memory_conn = sqlite3.connect(":memory:", timeout=30.0)
+                    self._memory_conn.row_factory = sqlite3.Row
+                conn = self._memory_conn
+            else:
+                db_file = Path(self.db_path)
+                db_file.parent.mkdir(parents=True, exist_ok=True)
+                conn = sqlite3.connect(db_file, timeout=30.0)
+                conn.row_factory = sqlite3.Row
+                close_on_exit = True
+
             conn.execute("PRAGMA foreign_keys = ON;")
+            conn.execute("PRAGMA busy_timeout = 30000;")
             yield conn
             conn.commit()
         except sqlite3.Error as exc:
-            conn.rollback()
+            if conn is not None:
+                try:
+                    conn.rollback()
+                except sqlite3.Error:
+                    pass
             logger.error("SQLite error during transaction: %s", exc)
             raise DatabaseError(str(exc)) from exc
         except Exception:
-            conn.rollback()
+            if conn is not None:
+                try:
+                    conn.rollback()
+                except sqlite3.Error:
+                    pass
             raise
         finally:
-            if close_on_exit:
+            if close_on_exit and conn is not None:
                 conn.close()
 
     def initialize(self, seed_categories: bool = True) -> None:
@@ -362,15 +440,16 @@ class DatabaseManager:
         """Fetch a vendor by primary key.
 
         Args:
-            vendor_id: Vendor ID.
+            vendor_id: Positive integer vendor ID.
 
         Returns:
             Vendor instance or None if not found.
         """
+        valid_id = _validate_positive_id(vendor_id, "vendor_id")
         with self._connect() as conn:
             row = conn.execute(
                 "SELECT id, name, category_hint, created_at FROM vendors WHERE id = ?",
-                (vendor_id,),
+                (valid_id,),
             ).fetchone()
         return self._row_to_vendor(row) if row else None
 
@@ -394,7 +473,7 @@ class DatabaseManager:
     def get_or_create_vendor(
         self, name: str, category_hint: str | None = None
     ) -> Vendor:
-        """Retrieve an existing vendor by name or insert a new one.
+        """Atomically retrieve an existing vendor by name or insert a new one.
 
         Args:
             name: Vendor name.
@@ -403,14 +482,19 @@ class DatabaseManager:
         Returns:
             Persisted Vendor instance with populated id.
         """
-        existing = self.get_vendor_by_name(name)
-        if existing is not None:
-            return existing
-        vendor_id = self.create_vendor(Vendor(name=name, category_hint=category_hint))
-        created = self.get_vendor(vendor_id)
-        if created is None:
-            raise DatabaseError(f"Failed to retrieve created vendor id={vendor_id}")
-        return created
+        vendor = Vendor(name=name, category_hint=category_hint)
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT OR IGNORE INTO vendors (name, category_hint) VALUES (?, ?)",
+                (vendor.name, vendor.category_hint),
+            )
+            row = conn.execute(
+                "SELECT id, name, category_hint, created_at FROM vendors WHERE name = ?",
+                (vendor.name,),
+            ).fetchone()
+        if row is None:
+            raise DatabaseError(f"Failed to retrieve vendor '{vendor.name}'")
+        return self._row_to_vendor(row)
 
     def list_vendors(self) -> list[Vendor]:
         """Return all vendors ordered alphabetically by name."""
@@ -429,27 +513,29 @@ class DatabaseManager:
         """Update vendor attributes by ID.
 
         Args:
-            vendor_id: Vendor ID to update.
+            vendor_id: Positive integer vendor ID to update.
             name: Optional new vendor name.
-            category_hint: Optional new category hint.
+            category_hint: Optional new category hint (pass '' to clear to None).
 
         Returns:
             True if a record was updated, False if vendor_id was not found.
 
         Raises:
-            ValueError: If no fields are supplied or name is empty.
+            ValueError: If vendor_id is invalid, no fields are supplied, or values fail validation.
         """
+        valid_id = _validate_positive_id(vendor_id, "vendor_id")
         updates: dict[str, Any] = {}
         if name is not None:
             updates["name"] = _validate_non_empty_text(name, "vendor.name")
         if category_hint is not None:
-            stripped = category_hint.strip()
-            updates["category_hint"] = stripped or None
+            updates["category_hint"] = _validate_optional_text(
+                category_hint, "vendor.category_hint"
+            )
         if not updates:
             raise ValueError("At least one field must be provided to update_vendor.")
 
         assignments = ", ".join(f"{col} = ?" for col in updates)
-        values = [*updates.values(), vendor_id]
+        values = [*updates.values(), valid_id]
         with self._connect() as conn:
             cursor = conn.execute(
                 f"UPDATE vendors SET {assignments} WHERE id = ?",
@@ -461,7 +547,7 @@ class DatabaseManager:
         """Delete a vendor by ID if not referenced by any invoice.
 
         Args:
-            vendor_id: Vendor ID to delete.
+            vendor_id: Positive integer vendor ID to delete.
 
         Returns:
             True if deleted, False if not found.
@@ -469,8 +555,9 @@ class DatabaseManager:
         Raises:
             DatabaseError: If invoices still reference this vendor.
         """
+        valid_id = _validate_positive_id(vendor_id, "vendor_id")
         with self._connect() as conn:
-            cursor = conn.execute("DELETE FROM vendors WHERE id = ?", (vendor_id,))
+            cursor = conn.execute("DELETE FROM vendors WHERE id = ?", (valid_id,))
             return cursor.rowcount > 0
 
     # ------------------------------------------------------------------
@@ -497,15 +584,16 @@ class DatabaseManager:
         """Fetch a category by primary key.
 
         Args:
-            category_id: Category ID.
+            category_id: Positive integer category ID.
 
         Returns:
             Category instance or None if not found.
         """
+        valid_id = _validate_positive_id(category_id, "category_id")
         with self._connect() as conn:
             row = conn.execute(
                 "SELECT id, name, description, created_at FROM categories WHERE id = ?",
-                (category_id,),
+                (valid_id,),
             ).fetchone()
         return self._row_to_category(row) if row else None
 
@@ -529,7 +617,7 @@ class DatabaseManager:
     def get_or_create_category(
         self, name: str, description: str | None = None
     ) -> Category:
-        """Retrieve an existing category by name or insert a new one.
+        """Atomically retrieve an existing category by name or insert a new one.
 
         Args:
             name: Category name.
@@ -538,16 +626,19 @@ class DatabaseManager:
         Returns:
             Persisted Category instance with populated id.
         """
-        existing = self.get_category_by_name(name)
-        if existing is not None:
-            return existing
-        category_id = self.create_category(
-            Category(name=name, description=description)
-        )
-        created = self.get_category(category_id)
-        if created is None:
-            raise DatabaseError(f"Failed to retrieve created category id={category_id}")
-        return created
+        category = Category(name=name, description=description)
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT OR IGNORE INTO categories (name, description) VALUES (?, ?)",
+                (category.name, category.description),
+            )
+            row = conn.execute(
+                "SELECT id, name, description, created_at FROM categories WHERE name = ?",
+                (category.name,),
+            ).fetchone()
+        if row is None:
+            raise DatabaseError(f"Failed to retrieve category '{category.name}'")
+        return self._row_to_category(row)
 
     def list_categories(self) -> list[Category]:
         """Return all categories ordered alphabetically by name."""
@@ -566,26 +657,29 @@ class DatabaseManager:
         """Update category fields by ID.
 
         Args:
-            category_id: Category ID to update.
+            category_id: Positive integer category ID to update.
             name: Optional new category name.
-            description: Optional new category description.
+            description: Optional new category description (pass '' to clear to None).
 
         Returns:
             True if updated, False if category_id was not found.
 
         Raises:
-            ValueError: If no fields are supplied or name is empty.
+            ValueError: If category_id is invalid, no fields are supplied, or values fail validation.
         """
+        valid_id = _validate_positive_id(category_id, "category_id")
         updates: dict[str, Any] = {}
         if name is not None:
             updates["name"] = _validate_non_empty_text(name, "category.name")
         if description is not None:
-            updates["description"] = description.strip() or None
+            updates["description"] = _validate_optional_text(
+                description, "category.description"
+            )
         if not updates:
             raise ValueError("At least one field must be provided to update_category.")
 
         assignments = ", ".join(f"{col} = ?" for col in updates)
-        values = [*updates.values(), category_id]
+        values = [*updates.values(), valid_id]
         with self._connect() as conn:
             cursor = conn.execute(
                 f"UPDATE categories SET {assignments} WHERE id = ?",
@@ -597,7 +691,7 @@ class DatabaseManager:
         """Delete a category by ID if not referenced by any invoice.
 
         Args:
-            category_id: Category ID to delete.
+            category_id: Positive integer category ID to delete.
 
         Returns:
             True if deleted, False if not found.
@@ -605,8 +699,9 @@ class DatabaseManager:
         Raises:
             DatabaseError: If invoices still reference this category.
         """
+        valid_id = _validate_positive_id(category_id, "category_id")
         with self._connect() as conn:
-            cursor = conn.execute("DELETE FROM categories WHERE id = ?", (category_id,))
+            cursor = conn.execute("DELETE FROM categories WHERE id = ?", (valid_id,))
             return cursor.rowcount > 0
 
     # ------------------------------------------------------------------
@@ -681,21 +776,22 @@ class DatabaseManager:
         """Fetch an invoice and its line items by ID.
 
         Args:
-            invoice_id: Invoice primary key.
+            invoice_id: Positive integer invoice primary key.
 
         Returns:
             Invoice instance with populated items list, or None if not found.
         """
+        valid_id = _validate_positive_id(invoice_id, "invoice_id")
         with self._connect() as conn:
             row = conn.execute(
                 "SELECT * FROM invoices WHERE id = ?",
-                (invoice_id,),
+                (valid_id,),
             ).fetchone()
             if row is None:
                 return None
             item_rows = conn.execute(
                 "SELECT * FROM items WHERE invoice_id = ? ORDER BY id ASC",
-                (invoice_id,),
+                (valid_id,),
             ).fetchall()
         items = [self._row_to_item(r) for r in item_rows]
         return self._row_to_invoice(row, items=items)
@@ -715,29 +811,34 @@ class DatabaseManager:
             List of Invoice objects with their line items.
 
         Raises:
-            ValueError: If limit or offset is negative.
+            ValueError: If limit or offset is negative or non-integer.
         """
-        if offset < 0:
-            raise ValueError(f"offset must be non-negative, got {offset}.")
-        if limit is not None and limit < 0:
-            raise ValueError(f"limit must be non-negative, got {limit}.")
+        valid_offset = _validate_non_negative_int(offset, "offset")
+        valid_limit = (
+            _validate_non_negative_int(limit, "limit") if limit is not None else None
+        )
 
         query = "SELECT * FROM invoices ORDER BY invoice_date DESC, id DESC"
         params: list[Any] = []
-        if limit is not None:
+        if valid_limit is not None:
             query += " LIMIT ? OFFSET ?"
-            params.extend([limit, offset])
+            params.extend([valid_limit, valid_offset])
 
         with self._connect() as conn:
             invoice_rows = conn.execute(query, params).fetchall()
             if not invoice_rows:
                 return []
             invoice_ids = [int(r["id"]) for r in invoice_rows]
-            placeholders = ", ".join("?" for _ in invoice_ids)
-            item_rows = conn.execute(
-                f"SELECT * FROM items WHERE invoice_id IN ({placeholders}) ORDER BY id ASC",
-                invoice_ids,
-            ).fetchall()
+            item_rows: list[sqlite3.Row] = []
+            for start in range(0, len(invoice_ids), self._SQLITE_IN_CHUNK_SIZE):
+                chunk = invoice_ids[start : start + self._SQLITE_IN_CHUNK_SIZE]
+                placeholders = ", ".join("?" for _ in chunk)
+                item_rows.extend(
+                    conn.execute(
+                        f"SELECT * FROM items WHERE invoice_id IN ({placeholders}) ORDER BY id ASC",
+                        chunk,
+                    ).fetchall()
+                )
 
         items_by_invoice: dict[int, list[InvoiceItem]] = {}
         for item_row in item_rows:
@@ -753,16 +854,17 @@ class DatabaseManager:
         """Update allowed columns on an existing invoice.
 
         Args:
-            invoice_id: Invoice ID to update.
+            invoice_id: Positive integer invoice ID to update.
             **fields: Column-value pairs from allowed invoice fields.
 
         Returns:
             True if a row was updated, False if invoice_id does not exist.
 
         Raises:
-            ValueError: If no fields are given, unknown columns are passed,
-                or field values fail validation.
+            ValueError: If invoice_id is invalid, no fields are given,
+                unknown columns are passed, or field values fail validation.
         """
+        valid_id = _validate_positive_id(invoice_id, "invoice_id")
         if not fields:
             raise ValueError("No fields provided to update_invoice.")
 
@@ -772,7 +874,7 @@ class DatabaseManager:
 
         validated = self._validate_invoice_updates(fields)
         assignments = ", ".join(f"{col} = ?" for col in validated)
-        values = [*validated.values(), invoice_id]
+        values = [*validated.values(), valid_id]
 
         with self._connect() as conn:
             cursor = conn.execute(
@@ -785,20 +887,21 @@ class DatabaseManager:
         """Delete an invoice and its cascaded line items by ID.
 
         Args:
-            invoice_id: Invoice ID to delete.
+            invoice_id: Positive integer invoice ID to delete.
 
         Returns:
             True if deleted, False if not found.
         """
+        valid_id = _validate_positive_id(invoice_id, "invoice_id")
         with self._connect() as conn:
-            cursor = conn.execute("DELETE FROM invoices WHERE id = ?", (invoice_id,))
+            cursor = conn.execute("DELETE FROM invoices WHERE id = ?", (valid_id,))
             return cursor.rowcount > 0
 
     def add_item(self, invoice_id: int, item: InvoiceItem) -> int:
         """Attach a new line item to an existing invoice.
 
         Args:
-            invoice_id: Parent invoice ID.
+            invoice_id: Positive integer parent invoice ID.
             item: InvoiceItem instance to insert.
 
         Returns:
@@ -807,6 +910,7 @@ class DatabaseManager:
         Raises:
             DatabaseError: If invoice_id does not exist.
         """
+        valid_id = _validate_positive_id(invoice_id, "invoice_id")
         with self._connect() as conn:
             cursor = conn.execute(
                 """
@@ -814,7 +918,7 @@ class DatabaseManager:
                 VALUES (?, ?, ?, ?, ?)
                 """,
                 (
-                    invoice_id,
+                    valid_id,
                     item.description,
                     item.quantity,
                     item.unit_price,
@@ -827,15 +931,16 @@ class DatabaseManager:
         """Fetch all line items belonging to an invoice.
 
         Args:
-            invoice_id: Parent invoice ID.
+            invoice_id: Positive integer parent invoice ID.
 
         Returns:
             List of InvoiceItem objects ordered by ID.
         """
+        valid_id = _validate_positive_id(invoice_id, "invoice_id")
         with self._connect() as conn:
             rows = conn.execute(
                 "SELECT * FROM items WHERE invoice_id = ? ORDER BY id ASC",
-                (invoice_id,),
+                (valid_id,),
             ).fetchall()
         return [self._row_to_item(row) for row in rows]
 
@@ -843,15 +948,17 @@ class DatabaseManager:
         """Update allowed columns on an existing line item.
 
         Args:
-            item_id: Item ID to update.
+            item_id: Positive integer item ID to update.
             **fields: Column-value pairs from allowed item fields.
 
         Returns:
             True if updated, False if item_id was not found.
 
         Raises:
-            ValueError: If fields are empty, unsupported, or fail validation.
+            ValueError: If item_id is invalid, fields are empty, unsupported,
+                or fail validation.
         """
+        valid_id = _validate_positive_id(item_id, "item_id")
         if not fields:
             raise ValueError("No fields provided to update_item.")
         unknown = set(fields) - self._ALLOWED_ITEM_UPDATE_FIELDS
@@ -866,21 +973,26 @@ class DatabaseManager:
         if "quantity" in fields:
             if isinstance(fields["quantity"], bool):
                 raise ValueError("item.quantity must be numeric, not bool.")
-            qty = float(fields["quantity"])
+            try:
+                qty = float(fields["quantity"])
+            except (TypeError, ValueError) as exc:
+                raise ValueError(
+                    f"item.quantity must be numeric, got {fields['quantity']!r}."
+                ) from exc
             if not math.isfinite(qty) or qty <= 0:
                 raise ValueError(f"item.quantity must be a finite positive number, got {qty}.")
             validated["quantity"] = qty
         if "unit_price" in fields:
-            validated["unit_price"] = float(
-                _validate_non_negative(fields["unit_price"], "item.unit_price")
+            validated["unit_price"] = _validate_required_non_negative(
+                fields["unit_price"], "item.unit_price"
             )
         if "line_total" in fields:
-            validated["line_total"] = float(
-                _validate_non_negative(fields["line_total"], "item.line_total")
+            validated["line_total"] = _validate_required_non_negative(
+                fields["line_total"], "item.line_total"
             )
 
         assignments = ", ".join(f"{col} = ?" for col in validated)
-        values = [*validated.values(), item_id]
+        values = [*validated.values(), valid_id]
         with self._connect() as conn:
             cursor = conn.execute(
                 f"UPDATE items SET {assignments} WHERE id = ?",
@@ -892,13 +1004,14 @@ class DatabaseManager:
         """Delete a line item by ID.
 
         Args:
-            item_id: Item primary key.
+            item_id: Positive integer item primary key.
 
         Returns:
             True if deleted, False if not found.
         """
+        valid_id = _validate_positive_id(item_id, "item_id")
         with self._connect() as conn:
-            cursor = conn.execute("DELETE FROM items WHERE id = ?", (item_id,))
+            cursor = conn.execute("DELETE FROM items WHERE id = ?", (valid_id,))
             return cursor.rowcount > 0
 
     # ------------------------------------------------------------------
@@ -921,14 +1034,14 @@ class DatabaseManager:
             and avg_spent ordered chronologically.
 
         Raises:
-            ValueError: If year is out of valid range.
+            ValueError: If year is not an int in 1900..2999 or category_name is empty.
         """
         conditions: list[str] = []
         params: list[Any] = []
 
         if year is not None:
-            if not (1900 <= year <= 2999):
-                raise ValueError(f"year must be between 1900 and 2999, got {year}.")
+            if isinstance(year, bool) or not isinstance(year, int) or not (1900 <= year <= 2999):
+                raise ValueError(f"year must be an integer between 1900 and 2999, got {year}.")
             conditions.append("strftime('%Y', i.invoice_date) = ?")
             params.append(f"{year:04d}")
 
@@ -975,8 +1088,10 @@ class DatabaseManager:
             List of joined invoice dictionaries ordered by invoice_date DESC.
 
         Raises:
-            ValueError: If start_date or end_date is malformed, or start_date > end_date.
+            ValueError: If start_date or end_date is malformed, start_date > end_date,
+                or filter arguments have invalid types/values.
         """
+        only_anomalies_flag = _validate_bool(only_anomalies, "only_anomalies")
         conditions: list[str] = []
         params: list[Any] = []
 
@@ -999,7 +1114,7 @@ class DatabaseManager:
         if validated_end is not None:
             conditions.append("i.invoice_date <= ?")
             params.append(validated_end)
-        if only_anomalies:
+        if only_anomalies_flag:
             conditions.append("i.is_anomaly = 1")
 
         where_clause = f"WHERE {' AND '.join(conditions)}" if conditions else ""
@@ -1050,17 +1165,15 @@ class DatabaseManager:
         validated: dict[str, Any] = {}
         for key, value in fields.items():
             if key in {"vendor_id", "category_id"}:
-                if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
-                    raise ValueError(f"{key} must be a positive integer, got {value}.")
-                validated[key] = value
+                validated[key] = _validate_positive_id(value, key)
             elif key == "invoice_date":
                 validated[key] = _validate_iso_date(value)
             elif key == "total":
-                validated[key] = float(_validate_non_negative(value, "invoice.total"))
+                validated[key] = _validate_required_non_negative(value, "invoice.total")
             elif key == "subtotal":
                 validated[key] = _validate_non_negative(value, "invoice.subtotal")
             elif key == "tax":
-                validated[key] = float(_validate_non_negative(value, "invoice.tax"))
+                validated[key] = _validate_required_non_negative(value, "invoice.tax")
             elif key == "currency":
                 validated[key] = _validate_non_empty_text(value, "invoice.currency").upper()
             elif key == "ocr_confidence":
@@ -1069,16 +1182,27 @@ class DatabaseManager:
                 elif isinstance(value, bool):
                     raise ValueError("ocr_confidence must be numeric, not bool.")
                 else:
-                    conf = float(value)
+                    try:
+                        conf = float(value)
+                    except (TypeError, ValueError) as exc:
+                        raise ValueError(
+                            f"ocr_confidence must be numeric, got {value!r}."
+                        ) from exc
                     if not math.isfinite(conf) or not (0.0 <= conf <= 100.0):
                         raise ValueError(
                             f"ocr_confidence must be between 0 and 100, got {conf}."
                         )
                     validated[key] = conf
             elif key == "is_anomaly":
-                validated[key] = 1 if bool(value) else 0
-            else:
+                validated[key] = 1 if _validate_bool(value, "invoice.is_anomaly") else 0
+            elif key == "raw_text":
+                if value is not None and not isinstance(value, str):
+                    raise ValueError(
+                        f"invoice.raw_text must be a string or None, got {type(value).__name__}."
+                    )
                 validated[key] = value
+            else:
+                validated[key] = _validate_optional_text(value, f"invoice.{key}")
         return validated
 
     @staticmethod

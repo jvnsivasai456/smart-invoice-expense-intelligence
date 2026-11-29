@@ -317,3 +317,109 @@ def test_pagination_and_nonexistent_updates(db: DatabaseManager) -> None:
     assert db.delete_invoice(99999) is False
     assert db.update_item(99999, quantity=2.0) is False
     assert db.delete_item(99999) is False
+
+
+def test_strict_type_and_boundary_validation(db: DatabaseManager, tmp_path: Path) -> None:
+    """Verify bool IDs, non-string optional fields, None numerics, and connection errors."""
+    vendor = db.get_or_create_vendor("Acme", category_hint="  office  ")
+    assert vendor.id is not None and vendor.category_hint == "office"
+    cat = db.get_category_by_name("office")
+    assert cat is not None and cat.id is not None
+
+    # Clearing optional fields with empty string sets them to None
+    assert db.update_vendor(vendor.id, category_hint="   ") is True
+    cleared_vendor = db.get_vendor(vendor.id)
+    assert cleared_vendor is not None and cleared_vendor.category_hint is None
+
+    # Boolean / non-positive IDs rejected across CRUD methods
+    for bad_id in (True, False, 0, -3, "1"):  # type: ignore[arg-type]
+        with pytest.raises(ValueError):
+            db.get_vendor(bad_id)
+        with pytest.raises(ValueError):
+            db.delete_vendor(bad_id)
+        with pytest.raises(ValueError):
+            db.get_category(bad_id)
+        with pytest.raises(ValueError):
+            db.delete_category(bad_id)
+        with pytest.raises(ValueError):
+            db.get_invoice(bad_id)
+        with pytest.raises(ValueError):
+            db.delete_invoice(bad_id)
+        with pytest.raises(ValueError):
+            db.get_items_for_invoice(bad_id)
+        with pytest.raises(ValueError):
+            db.delete_item(bad_id)
+
+    # Non-string optional fields and None required numeric fields raise ValueError
+    with pytest.raises(ValueError):
+        Vendor(name="Acme2", category_hint=123)  # type: ignore[arg-type]
+    with pytest.raises(ValueError):
+        db.update_vendor(vendor.id, category_hint=123)  # type: ignore[arg-type]
+    with pytest.raises(ValueError):
+        db.update_category(cat.id, description=123)  # type: ignore[arg-type]
+    with pytest.raises(ValueError):
+        Invoice(vendor_id=vendor.id, category_id=cat.id, invoice_date="2026-10-01", total=None)  # type: ignore[arg-type]
+    with pytest.raises(ValueError):
+        InvoiceItem(description="Paper", unit_price=None)  # type: ignore[arg-type]
+
+    # Strict bool checks on flags, year, limit, offset
+    inv_id = db.create_invoice(
+        Invoice(vendor_id=vendor.id, category_id=cat.id, invoice_date="2026-10-01", total=25.0)
+    )
+    with pytest.raises(ValueError):
+        Invoice(
+            vendor_id=vendor.id,
+            category_id=cat.id,
+            invoice_date="2026-10-01",
+            total=10.0,
+            is_anomaly="false",  # type: ignore[arg-type]
+        )
+    with pytest.raises(ValueError):
+        db.update_invoice(inv_id, is_anomaly="false")
+    with pytest.raises(ValueError):
+        db.update_invoice(inv_id, total=None)
+    with pytest.raises(ValueError):
+        db.update_item(1, unit_price=None)
+    with pytest.raises(ValueError):
+        db.get_monthly_spending(year=2026.5)  # type: ignore[arg-type]
+    with pytest.raises(ValueError):
+        db.get_monthly_spending(year=True)
+    with pytest.raises(ValueError):
+        db.list_invoices(limit=True)
+    with pytest.raises(ValueError):
+        db.list_invoices(offset=True)
+    with pytest.raises(ValueError):
+        db.get_invoices_with_details(only_anomalies="false")  # type: ignore[arg-type]
+
+    # Unopenable DB path (directory) raises DatabaseError instead of raw sqlite3 error
+    bad_db = DatabaseManager(db_path=tmp_path)
+    with pytest.raises(DatabaseError):
+        bad_db.initialize()
+
+
+def test_list_invoices_batches_large_in_clauses(db: DatabaseManager) -> None:
+    """Verify list_invoices handles >1200 invoices without hitting SQLite variable limits."""
+    vendor = db.get_or_create_vendor("BulkVendor")
+    cat = db.get_category_by_name("other")
+    assert vendor.id is not None and cat is not None and cat.id is not None
+
+    total_rows = 1205
+    with db._connect() as conn:
+        conn.executemany(
+            "INSERT INTO invoices (vendor_id, category_id, invoice_date, total) VALUES (?, ?, ?, ?)",
+            [(vendor.id, cat.id, "2026-10-15", 5.0) for _ in range(total_rows)],
+        )
+        first_id = int(
+            conn.execute("SELECT id FROM invoices ORDER BY id ASC LIMIT 1").fetchone()["id"]
+        )
+        conn.execute(
+            "INSERT INTO items (invoice_id, description, quantity, unit_price, line_total) VALUES (?, ?, ?, ?, ?)",
+            (first_id, "Bulk item", 1.0, 5.0, 5.0),
+        )
+
+    invoices = db.list_invoices()
+    assert len(invoices) == total_rows
+    first_invoice = next(inv for inv in invoices if inv.id == first_id)
+    assert len(first_invoice.items) == 1
+    assert first_invoice.items[0].description == "Bulk item"
+
