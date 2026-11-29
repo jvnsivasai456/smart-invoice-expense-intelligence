@@ -12,7 +12,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 import json
-import os
 from pathlib import Path
 import sys
 from typing import Any
@@ -50,7 +49,6 @@ from config import (
     IMAGES_DIR,
     LABELS_DIR,
     ML_MODEL_PATH,
-    NLTK_DATA_DIR,
     ensure_directories,
     get_logger,
 )
@@ -79,16 +77,10 @@ class UploadedReceiptAnalysis:
 @st.cache_resource(show_spinner=False)
 def _ensure_nltk_resources() -> None:
     """Ensure required NLTK corpora are available on fresh cloud containers."""
-    download_dir = NLTK_DATA_DIR if os.access(NLTK_DATA_DIR.parent, os.W_OK) else (Path.home() / "nltk_data")
-    try:
-        download_dir.mkdir(parents=True, exist_ok=True)
-        if str(download_dir) not in nltk.data.path:
-            nltk.data.path.insert(0, str(download_dir))
-    except OSError:
-        download_dir = Path.home() / "nltk_data"
-        download_dir.mkdir(parents=True, exist_ok=True)
-        if str(download_dir) not in nltk.data.path:
-            nltk.data.path.insert(0, str(download_dir))
+    download_dir = Path.home() / "nltk_data"
+    download_dir.mkdir(parents=True, exist_ok=True)
+    if str(download_dir) not in nltk.data.path:
+        nltk.data.path.insert(0, str(download_dir))
 
     required = {
         "tokenizers/punkt_tab": "punkt_tab",
@@ -627,13 +619,22 @@ def _render_sidebar(db: DatabaseManager, snapshot: dict[str, Any]) -> None:
     """Render sidebar KPIs, demo dataset controls, and architecture summary."""
     with st.sidebar:
         st.header("System Controls")
-        df: pd.DataFrame = snapshot["df"]
-        anomaly_report: AnomalyReport = snapshot["anomaly_report"]
+        df: pd.DataFrame = snapshot["cleaned_df"]
+        anomaly_count = (
+            run_anomaly_detection(
+                db,
+                zscore_threshold=ANOMALY_ZSCORE_THRESHOLD,
+                iqr_multiplier=ANOMALY_IQR_MULTIPLIER,
+                alpha=ANOMALY_HYPOTHESIS_ALPHA,
+            ).total_anomalies
+            if not df.empty
+            else 0
+        )
 
         total_spend = float(df["total"].sum()) if not df.empty else 0.0
         st.metric("Stored Invoices", len(df))
         st.metric("Total Spend", f"${total_spend:,.2f}")
-        st.metric("Flagged Anomalies", anomaly_report.total_anomalies)
+        st.metric("Flagged Anomalies", anomaly_count)
 
         st.divider()
         st.subheader("Demo Data")
