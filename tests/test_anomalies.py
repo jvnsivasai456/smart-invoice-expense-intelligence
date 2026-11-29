@@ -13,6 +13,7 @@ from analysis.anomalies import (
     AnomalyReport,
     CategoryTestResult,
     detect_iqr_outliers,
+    detect_modified_zscore_outliers,
     detect_zscore_outliers,
     detect_zscore_outliers_per_category,
     format_anomaly_report,
@@ -97,6 +98,15 @@ def test_iqr_outliers_basic_and_edge_cases() -> None:
 
     with pytest.raises(ValueError):
         detect_iqr_outliers([1, 2, 3], multiplier=0.0)
+
+
+def test_modified_zscore_outliers_small_sample() -> None:
+    """Verify MAD-based modified z-score catches small-N outliers and handles zero MAD."""
+    # Even at N=5 where standard z-score is bounded by (N-1)/sqrt(N)=1.79, MAD catches 100.0
+    data = [10.0, 11.0, 12.0, 13.0, 100.0]
+    assert detect_modified_zscore_outliers(data) == [4]
+    assert detect_modified_zscore_outliers([5.0, 5.0, 5.0, 10.0]) == []
+    assert detect_modified_zscore_outliers([1.0, 2.0]) == []
 
 
 def test_per_category_zscore() -> None:

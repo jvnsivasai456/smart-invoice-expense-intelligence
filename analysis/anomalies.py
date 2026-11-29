@@ -26,6 +26,7 @@ from config import (
     ANOMALY_HYPOTHESIS_ALPHA,
     ANOMALY_IQR_MULTIPLIER,
     ANOMALY_MIN_SAMPLES,
+    ANOMALY_MODIFIED_ZSCORE_THRESHOLD,
     ANOMALY_ZSCORE_THRESHOLD,
     DB_PATH,
     get_logger,
@@ -177,6 +178,36 @@ def detect_zscore_outliers(
         return []
     z = stats.zscore(clean, ddof=0)
     indices = np.where(np.abs(z) > thr)[0].tolist()
+    return sorted(indices)
+
+
+def detect_modified_zscore_outliers(
+    totals: Any,
+    threshold: float = ANOMALY_MODIFIED_ZSCORE_THRESHOLD,
+) -> list[int]:
+    """Detect outlier indices using MAD-based modified z-score (robust for small N).
+
+    Computes ``M_i = 0.6745 * (x_i - median) / MAD``. Falls back to empty list
+    when MAD is zero.
+
+    Args:
+        totals: Array-like of numeric invoice totals.
+        threshold: Modified z-score magnitude threshold (default 3.5).
+
+    Returns:
+        Sorted list of outlier indices.
+    """
+    thr = _validate_threshold(threshold, "threshold")
+    clean = _validate_totals(totals)
+    if clean.size < 3:
+        return []
+    median = float(np.median(clean))
+    abs_dev = np.abs(clean - median)
+    mad = float(np.median(abs_dev))
+    if mad == 0.0:
+        return []
+    mod_z = 0.6745 * (clean - median) / mad
+    indices = np.where(np.abs(mod_z) > thr)[0].tolist()
     return sorted(indices)
 
 
