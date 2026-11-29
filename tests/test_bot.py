@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from chatbot.bot import ChatbotEntities, ExpenseChatbot, main
+from chatbot.bot import ExpenseChatbot, main
 from db.database import DatabaseManager, Invoice
 
 

@@ -15,7 +15,6 @@ import logging
 from pathlib import Path
 import re
 import sys
-from typing import Any
 
 if __package__ in (None, ""):
     _ROOT_DIR = str(Path(__file__).resolve().parent)
