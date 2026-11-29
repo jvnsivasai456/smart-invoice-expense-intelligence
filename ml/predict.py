@@ -36,9 +36,17 @@ from nlp.extract import ExtractedInvoice
 logger = get_logger(__name__)
 
 _MULTISPACE_RE = re.compile(r"\s+")
+_CAMEL_LOWER_UPPER_RE = re.compile(r"([a-z])([A-Z])")
+_CAMEL_UPPER_WORD_RE = re.compile(r"([A-Z]+)([A-Z][a-z])")
 _BOILERPLATE_LINE_RE = re.compile(
-    r"(?i)^(?:thank\s+you(?:\s+for\s+your\s+business)?|[-=_*~]{3,}|"
-    r"item\s+qty\s+amount|sub[\s\-]?total\b.*|sales\s+tax\b.*|tax\b.*|total\b.*)$"
+    r"(?i)^(?:"
+    r"thank\s+you(?:\s+for\s+your\s+business)?|"
+    r"[-=_*~]{3,}|"
+    r"[(\[]?(?:item|1tem|desc(?:ription)?)\s+qty\s+amount|"
+    r"(?:invoice|inv|receipt|order|ref|date|dated)\s*[:#]\s*.*|"
+    r"(?:sub[\s\-]?total|sales\s+tax|tax|vat|gst|grand\s+total|total(?:\s+due)?|amount\s+due|balance\s+due)"
+    r"(?=\s*(?:[:$€£₹¥]|\d+\.\d{2}|$)).*"
+    r")$"
 )
 
 
@@ -93,8 +101,10 @@ def _validate_confidence_threshold(value: float) -> float:
 
 
 def _normalize_text_snippet(text: str) -> str:
-    """Collapse redundant whitespace in an input string."""
-    return _MULTISPACE_RE.sub(" ", text).strip()
+    """Split merged CamelCase OCR tokens and collapse redundant whitespace."""
+    expanded = _CAMEL_UPPER_WORD_RE.sub(r"\1 \2", text)
+    expanded = _CAMEL_LOWER_UPPER_RE.sub(r"\1 \2", expanded)
+    return _MULTISPACE_RE.sub(" ", expanded).strip()
 
 
 def _strip_receipt_boilerplate(text: str) -> str:
@@ -160,12 +170,22 @@ def compose_expense_text(
         if item_tokens:
             parts.append(" ".join(item_tokens))
 
-    body_source = cleaned_text if cleaned_text is not None else raw_text
+    if cleaned_text is not None and not isinstance(cleaned_text, str):
+        raise ValueError(
+            f"cleaned_text must be str or None, got {type(cleaned_text).__name__}."
+        )
+    if raw_text is not None and not isinstance(raw_text, str):
+        raise ValueError(
+            f"raw_text must be str or None, got {type(raw_text).__name__}."
+        )
+
+    body_source: str | None = None
+    if cleaned_text is not None and cleaned_text.strip():
+        body_source = cleaned_text
+    elif raw_text is not None and raw_text.strip():
+        body_source = raw_text
+
     if body_source is not None:
-        if not isinstance(body_source, str):
-            raise ValueError(
-                f"cleaned_text/raw_text must be str or None, got {type(body_source).__name__}."
-            )
         clean_body = _strip_receipt_boilerplate(body_source)
         if clean_body:
             parts.append(clean_body)
@@ -300,7 +320,14 @@ class ExpenseClassifier:
             )
 
         resolved_classes = tuple(str(c) for c in pipeline_classes)
-        if declared_classes and set(declared_classes) != set(resolved_classes):
+        if len(set(resolved_classes)) != len(resolved_classes):
+            raise ModelLoadError(
+                f"Loaded pipeline from '{target_path}' contains duplicate class labels: {resolved_classes}."
+            )
+        if declared_classes and (
+            len(declared_classes) != len(resolved_classes)
+            or set(declared_classes) != set(resolved_classes)
+        ):
             raise ModelLoadError(
                 f"Model bundle classes {declared_classes} do not match pipeline classes {resolved_classes}."
             )
@@ -329,6 +356,10 @@ class ExpenseClassifier:
             raise PredictionError(
                 f"Probability vector length {len(probs_list)} does not match "
                 f"{len(self._classes)} classes."
+            )
+        if any(not math.isfinite(p) or p < 0.0 for p in probs_list) or sum(probs_list) <= 0.0:
+            raise PredictionError(
+                f"Model produced invalid probability distribution: {probs_list!r}."
             )
         prob_map = {
             label: round(prob, 6)
@@ -469,10 +500,19 @@ def predict_expense(
     text: str,
     *,
     model_path: Path | str = ML_MODEL_PATH,
+    min_confidence: float = ML_MIN_CONFIDENCE,
     classifier: ExpenseClassifier | None = None,
 ) -> PredictionResult:
     """Convenience function to classify a single expense text string."""
-    active = classifier if classifier is not None else load_classifier(model_path=model_path)
+    if classifier is not None and not isinstance(classifier, ExpenseClassifier):
+        raise ValueError(
+            f"classifier must be an ExpenseClassifier or None, got {type(classifier).__name__}."
+        )
+    active = (
+        classifier
+        if classifier is not None
+        else load_classifier(model_path=model_path, min_confidence=min_confidence)
+    )
     return active.predict_text(text)
 
 
@@ -480,10 +520,19 @@ def predict_invoice_category(
     extracted: ExtractedInvoice,
     *,
     model_path: Path | str = ML_MODEL_PATH,
+    min_confidence: float = ML_MIN_CONFIDENCE,
     classifier: ExpenseClassifier | None = None,
 ) -> PredictionResult:
     """Convenience function to classify an ``ExtractedInvoice`` instance."""
-    active = classifier if classifier is not None else load_classifier(model_path=model_path)
+    if classifier is not None and not isinstance(classifier, ExpenseClassifier):
+        raise ValueError(
+            f"classifier must be an ExpenseClassifier or None, got {type(classifier).__name__}."
+        )
+    active = (
+        classifier
+        if classifier is not None
+        else load_classifier(model_path=model_path, min_confidence=min_confidence)
+    )
     return active.predict_invoice(extracted)
 
 

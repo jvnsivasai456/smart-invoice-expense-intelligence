@@ -46,13 +46,29 @@ def test_compose_expense_text_and_validation() -> None:
     composed = compose_expense_text(
         vendor="PEETS COFFEE",
         items=["Iced Latte", "Almond Croissant"],
-        raw_text="PEETS COFFEE\nSUBTOTAL: $10.00\nTAX: $0.80\nTOTAL: $10.80\nTHANK YOU FOR YOUR BUSINESS",
+        raw_text="PEETS COFFEE\nInvoice: PC-101\nDate: 2026-10-05\nSUBTOTAL: $10.00\nTAX: $0.80\nTOTAL: $10.80\nTHANK YOU FOR YOUR BUSINESS",
     )
     assert "PEETS COFFEE" in composed
     assert "Iced Latte" in composed
     assert "SUBTOTAL" not in composed
     assert "THANK YOU" not in composed
+    assert "PC-101" not in composed
+    assert "2026-10-05" not in composed
     assert compose_expense_text() == ""
+
+    # Vendor/item names beginning with "TOTAL" or "TAX" must NOT be stripped as summary lines.
+    total_wireless = compose_expense_text(
+        raw_text="TOTAL WIRELESS\nTAX CONSULTING LLC\nUnlimited Data Plan 1 $45.00\nTOTAL: $45.00"
+    )
+    assert "TOTAL WIRELESS" in total_wireless
+    assert "TAX CONSULTING LLC" in total_wireless
+    assert "$45.00" in total_wireless
+    assert "TOTAL: $45.00" not in total_wireless
+
+    # Merged CamelCase OCR tokens must be split cleanly.
+    camel = compose_expense_text(raw_text="ADOBE SYSTEMS\nCreativeCloudPlan 1 $59.99\nCarWash 1 $11.00")
+    assert "Creative Cloud Plan" in camel
+    assert "Car Wash" in camel
 
     with pytest.raises(ValueError):
         compose_expense_text(vendor=123)  # type: ignore[arg-type]
@@ -61,7 +77,7 @@ def test_compose_expense_text_and_validation() -> None:
     with pytest.raises(ValueError):
         compose_expense_text(items=["valid", 99])  # type: ignore[list-item]
     with pytest.raises(ValueError):
-        compose_expense_text(raw_text=123)  # type: ignore[arg-type]
+        compose_expense_text(cleaned_text="", raw_text=123)  # type: ignore[arg-type]
 
 
 def test_expense_classifier_predict_text_batch_and_invoice(trained_model_path: Path) -> None:
@@ -97,6 +113,15 @@ def test_expense_classifier_predict_text_batch_and_invoice(trained_model_path: P
     inv_res = predict_invoice_category(extracted, classifier=clf)
     assert inv_res.category == "food"
     assert clf(extracted) == "food"
+
+    # ExtractedInvoice with only raw_text (cleaned_text defaults to "") must still use raw_text.
+    raw_only_inv = ExtractedInvoice(
+        raw_text="VERIZON WIRELESS\nUnlimited Data Plan 1 $85.00\nTOTAL: $85.00"
+    )
+    raw_only_res = clf.predict_invoice(raw_only_inv)
+    assert raw_only_res.category == "utilities"
+    assert raw_only_res.text != ""
+    assert raw_only_res.confidence > 0.0
 
     # Convenience function loading directly from disk
     direct = predict_expense("Municipal water and sewer utility bill", model_path=trained_model_path)
@@ -162,6 +187,10 @@ def test_expense_classifier_error_paths(tmp_path: Path, trained_model_path: Path
         clf.predict_batch(["valid", "   "])
     with pytest.raises(ValueError):
         clf.predict_invoice("not_an_invoice")  # type: ignore[arg-type]
+    with pytest.raises(ValueError):
+        predict_expense("coffee", classifier="not_a_classifier")  # type: ignore[arg-type]
+    with pytest.raises(ValueError):
+        predict_invoice_category(ExtractedInvoice(), classifier="not_a_classifier")  # type: ignore[arg-type]
 
 
 def test_predict_cli_entrypoint(

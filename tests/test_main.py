@@ -544,3 +544,33 @@ def test_pipeline_ml_classifier_and_rule_fallback(
     )
     assert custom_pipeline.classifier_mode == "custom"
     assert custom_pipeline.process_image(img).category == "other"
+
+    # 5. PredictionError inside ML inference is isolated per image without crashing batch
+    from ml.predict import PredictionError, PredictionResult
+
+    monkeypatch.setattr(
+        ml_pipeline.ml_classifier,
+        "predict_invoice",
+        lambda _ext: (_ for _ in ()).throw(PredictionError("corrupt probability vector")),
+    )
+    err_res = ml_pipeline.process_image(img)
+    assert err_res.success is False
+    assert "corrupt probability vector" in (err_res.error or "")
+
+    # 6. Low-confidence ML prediction emits a warning log
+    monkeypatch.setattr(
+        ml_pipeline.ml_classifier,
+        "predict_invoice",
+        lambda _ext: PredictionResult(
+            category="other",
+            confidence=0.21,
+            probabilities={"other": 0.21},
+            text="ambiguous",
+            is_low_confidence=True,
+        ),
+    )
+    with caplog.at_level("WARNING"):
+        low_res = ml_pipeline.process_image(img)
+    assert low_res.success is True
+    assert low_res.category == "other"
+    assert "Low ML category confidence" in caplog.text

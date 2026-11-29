@@ -489,7 +489,9 @@ def load_external_dataset(path: Path | str) -> list[ExpenseSample]:
             loaded = json.loads(file_path.read_text(encoding="utf-8"))
             if not isinstance(loaded, list):
                 raise MLTrainingError("JSON dataset must be a list of objects.")
-            records = [item for item in loaded if isinstance(item, dict)]
+            if any(not isinstance(item, dict) for item in loaded):
+                raise MLTrainingError("Every entry in JSON dataset must be an object.")
+            records = list(loaded)
         else:
             raise MLTrainingError(
                 f"Unsupported external dataset format '{suffix}'; expected .csv or .json."
@@ -523,6 +525,7 @@ def load_external_dataset(path: Path | str) -> list[ExpenseSample]:
             text = compose_expense_text(
                 vendor=str(rec["vendor"]) if rec.get("vendor") else None,
                 items=item_list,
+                cleaned_text=str(rec["cleaned_text"]) if rec.get("cleaned_text") else None,
                 raw_text=str(rec["raw_text"]) if rec.get("raw_text") else None,
             )
         if not text:
@@ -568,7 +571,17 @@ def evaluate_on_ground_truth_labels(
     and builds feature strings via ``compose_expense_text`` to mirror production
     pipeline inference without training leakage.
     """
-    lbl_dir = Path(labels_dir)
+    if isinstance(labels_dir, str):
+        if not labels_dir.strip():
+            raise ValueError("labels_dir must be a non-empty path string.")
+        lbl_dir = Path(labels_dir)
+    elif isinstance(labels_dir, Path):
+        if not str(labels_dir).strip():
+            raise ValueError("labels_dir must be a non-empty Path.")
+        lbl_dir = labels_dir
+    else:
+        raise ValueError(f"labels_dir must be Path or str, got {type(labels_dir).__name__}.")
+
     if not lbl_dir.is_dir():
         raise FileNotFoundError(f"Labels directory not found: {lbl_dir}")
 
@@ -589,7 +602,7 @@ def evaluate_on_ground_truth_labels(
 
         category = str(payload.get("category") or "").strip().lower()
         raw_text = str(payload.get("raw_text") or "")
-        if not category or not raw_text:
+        if not category or not raw_text.strip():
             raise MLTrainingError(f"Label file '{label_path}' missing category or raw_text.")
 
         extracted = extract_invoice_fields(raw_text)
@@ -667,17 +680,53 @@ def train_and_evaluate(
     """
     if isinstance(cv_folds, bool) or not isinstance(cv_folds, int) or cv_folds < 2:
         raise ValueError(f"cv_folds must be an integer >= 2, got {cv_folds!r}.")
+    if isinstance(random_state, bool) or not isinstance(random_state, int):
+        raise ValueError(f"random_state must be an integer, got {random_state!r}.")
     if isinstance(save_model, bool) is False:
         raise ValueError(f"save_model must be a bool, got {type(save_model).__name__}.")
 
-    dataset: list[ExpenseSample] = (
-        list(samples)
-        if samples is not None
-        else build_synthetic_dataset(
+    if eval_labels_dir is not None:
+        if isinstance(eval_labels_dir, str):
+            if not eval_labels_dir.strip():
+                raise ValueError("eval_labels_dir must be a non-empty path string or None.")
+            resolved_eval_dir = Path(eval_labels_dir)
+        elif isinstance(eval_labels_dir, Path):
+            if not str(eval_labels_dir).strip():
+                raise ValueError("eval_labels_dir must be a non-empty Path or None.")
+            resolved_eval_dir = eval_labels_dir
+        else:
+            raise ValueError(
+                f"eval_labels_dir must be Path, str, or None, got {type(eval_labels_dir).__name__}."
+            )
+        if not resolved_eval_dir.is_dir():
+            raise FileNotFoundError(f"Labels directory not found: {resolved_eval_dir}")
+    else:
+        resolved_eval_dir = None
+
+    dataset: list[ExpenseSample]
+    if samples is not None:
+        if isinstance(samples, (str, bytes)) or not isinstance(samples, Sequence):
+            raise ValueError("samples must be a sequence of ExpenseSample or None.")
+        dataset = []
+        for idx, item in enumerate(samples):
+            if not isinstance(item, ExpenseSample):
+                raise ValueError(
+                    f"samples[{idx}] must be an ExpenseSample, got {type(item).__name__}."
+                )
+            norm_text = item.text.strip() if isinstance(item.text, str) else ""
+            norm_cat = item.category.strip().lower() if isinstance(item.category, str) else ""
+            if not norm_text:
+                raise MLTrainingError(f"samples[{idx}] has empty text.")
+            if not norm_cat:
+                raise MLTrainingError(f"samples[{idx}] has empty category.")
+            dataset.append(
+                ExpenseSample(text=norm_text, category=norm_cat, source=item.source)
+            )
+    else:
+        dataset = build_synthetic_dataset(
             samples_per_class=samples_per_class,
             random_state=random_state,
         )
-    )
     if extra_data_path is not None:
         dataset.extend(load_external_dataset(extra_data_path))
 
@@ -704,7 +753,7 @@ def train_and_evaluate(
         "tfidf__ngram_range": [(1, 1), (1, 2)],
         "tfidf__min_df": [1, 2],
         "tfidf__stop_words": [None, "english"],
-        "clf__C": [2.0, 5.0, 10.0, 1.0],
+        "clf__C": [0.5, 1.0, 2.0, 5.0, 10.0],
         "clf__class_weight": [None, "balanced"],
     }
     cv = StratifiedKFold(n_splits=cv_folds, shuffle=True, random_state=random_state)
@@ -759,8 +808,8 @@ def train_and_evaluate(
     benchmark_report_text: str | None = None
     benchmark_mismatches: tuple[dict[str, str], ...] = ()
 
-    if eval_labels_dir is not None and Path(eval_labels_dir).is_dir():
-        bench = evaluate_on_ground_truth_labels(grid.best_estimator_, eval_labels_dir)
+    if resolved_eval_dir is not None:
+        bench = evaluate_on_ground_truth_labels(grid.best_estimator_, resolved_eval_dir)
         benchmark_accuracy = bench["accuracy"]
         benchmark_macro_f1 = bench["macro_f1"]
         benchmark_count = bench["count"]

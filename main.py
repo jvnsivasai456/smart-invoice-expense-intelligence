@@ -33,7 +33,7 @@ from config import (
     get_logger,
 )
 from db.database import DatabaseError, DatabaseManager, Invoice, InvoiceItem
-from ml.predict import ExpenseClassifier, ModelLoadError
+from ml.predict import ExpenseClassifier, ModelLoadError, PredictionError
 from nlp.extract import ExtractedInvoice, ExtractionError, extract_invoice_fields
 from vision.ocr import OCREngine, OCRError, OCRResult
 from vision.preprocess import PreprocessingError
@@ -508,7 +508,22 @@ class InvoicePipeline:
                     error=msg,
                 )
 
-            inferred_cat = self.category_classifier(extracted)
+            if (
+                self.classifier_mode == "ml"
+                and self.ml_classifier is not None
+                and self.category_classifier is self.ml_classifier
+            ):
+                pred_res = self.ml_classifier.predict_invoice(extracted)
+                if pred_res.is_low_confidence:
+                    logger.warning(
+                        "Low ML category confidence (%.2f%% -> '%s') for '%s'.",
+                        pred_res.confidence * 100.0,
+                        pred_res.category,
+                        path.name,
+                    )
+                inferred_cat = pred_res.category
+            else:
+                inferred_cat = self.category_classifier(extracted)
             category_name = (
                 inferred_cat.strip().lower()
                 if isinstance(inferred_cat, str) and inferred_cat.strip()
@@ -577,6 +592,7 @@ class InvoicePipeline:
             PreprocessingError,
             OCRError,
             ExtractionError,
+            PredictionError,
             DatabaseError,
             ValueError,
             OSError,

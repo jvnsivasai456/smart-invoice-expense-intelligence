@@ -135,14 +135,33 @@ def test_load_external_dataset_and_validation_errors(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError):
         train_and_evaluate(cv_folds=1, save_model=False)
+    with pytest.raises(ValueError):
+        train_and_evaluate(random_state=True, save_model=False)  # type: ignore[arg-type]
+    with pytest.raises(ValueError):
+        train_and_evaluate(samples="bad", save_model=False)  # type: ignore[arg-type]
+    with pytest.raises(ValueError):
+        train_and_evaluate(eval_labels_dir="", save_model=False)
+    with pytest.raises(FileNotFoundError):
+        train_and_evaluate(eval_labels_dir=tmp_path / "missing_labels_dir", save_model=False)
     with pytest.raises(MLTrainingError):
         train_and_evaluate(samples=[], save_model=False)
+    with pytest.raises(MLTrainingError):
+        train_and_evaluate(
+            samples=[ExpenseSample("   ", "food"), ExpenseSample("flight", "travel")],
+            cv_folds=2,
+            save_model=False,
+        )
     with pytest.raises(MLTrainingError):
         train_and_evaluate(
             samples=[ExpenseSample("coffee", "food"), ExpenseSample("flight", "travel")],
             cv_folds=3,
             save_model=False,
         )
+
+    bad_json = tmp_path / "bad_list.json"
+    bad_json.write_text(json.dumps([{"text": "coffee", "category": "food"}, 123]), encoding="utf-8")
+    with pytest.raises(MLTrainingError):
+        load_external_dataset(bad_json)
 
 
 def test_train_cli_entrypoint(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
