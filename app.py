@@ -74,6 +74,24 @@ class UploadedReceiptAnalysis:
     ml_prediction: PredictionResult | None = None
 
 
+DEFAULT_USD_TO_INR: float = 84.0
+SUPPORTED_CURRENCIES: tuple[str, ...] = ("INR", "USD", "EUR", "GBP", "JPY", "CAD", "AUD")
+
+
+def _convert_amount(amount: float, display_currency: str, usd_to_inr: float) -> float:
+    """Convert a USD-denominated amount to the selected display currency."""
+    if display_currency == "INR":
+        return amount * usd_to_inr
+    return amount
+
+
+def _format_money(amount: float, display_currency: str, usd_to_inr: float = 1.0) -> str:
+    """Format an amount in INR (₹) or USD ($)."""
+    converted = _convert_amount(amount, display_currency, usd_to_inr)
+    symbol = "₹" if display_currency == "INR" else "$"
+    return f"{symbol}{converted:,.2f}"
+
+
 @st.cache_resource(show_spinner=False)
 def _ensure_nltk_resources() -> None:
     """Ensure required NLTK corpora are available on fresh cloud containers."""
@@ -447,7 +465,15 @@ def _render_upload_tab(db: DatabaseManager, trie: VendorTrie) -> None:
         tax_val = f6.number_input("Tax", min_value=0.0, value=float(ext.tax or 0.0), step=0.01)
         total_val = f7.number_input("Total", min_value=0.0, value=float(ext.total or 0.0), step=0.01)
 
-        currency_val = st.text_input("Currency", value=ext.currency or DEFAULT_CURRENCY)
+        detected_curr = (ext.currency or DEFAULT_CURRENCY).upper()
+        curr_options = list(SUPPORTED_CURRENCIES)
+        if detected_curr not in curr_options:
+            curr_options.append(detected_curr)
+        currency_val = st.selectbox(
+            "Currency",
+            options=curr_options,
+            index=curr_options.index(detected_curr),
+        )
         notes_val = st.text_input("Notes", value="")
 
         items_seed = [
@@ -487,7 +513,11 @@ def _render_upload_tab(db: DatabaseManager, trie: VendorTrie) -> None:
                 st.error(f"Validation/DB error: {exc}")
 
 
-def _render_analytics_tab(snapshot: dict[str, Any]) -> None:
+def _render_analytics_tab(
+    snapshot: dict[str, Any],
+    display_currency: str = "INR",
+    usd_to_inr: float = DEFAULT_USD_TO_INR,
+) -> None:
     """Render Tab 2: Spending KPIs, EDA Charts, and Invoice Table."""
     st.subheader("Expense Analytics & EDA")
     details: list[dict[str, Any]] = snapshot["details"]
@@ -501,9 +531,9 @@ def _render_analytics_tab(snapshot: dict[str, Any]) -> None:
     anomaly_count = sum(1 for d in details if d.get("is_anomaly"))
 
     k1, k2, k3, k4 = st.columns(4)
-    k1.metric("Total Spend", f"${total_spend:,.2f}")
+    k1.metric("Total Spend", _format_money(total_spend, display_currency, usd_to_inr))
     k2.metric("Invoices", str(len(cleaned_df)))
-    k3.metric("Average Invoice", f"${avg_spend:,.2f}")
+    k3.metric("Average Invoice", _format_money(avg_spend, display_currency, usd_to_inr))
     k4.metric("Flagged Anomalies", str(anomaly_count))
 
     c1, c2 = st.columns(2)
@@ -520,10 +550,17 @@ def _render_analytics_tab(snapshot: dict[str, Any]) -> None:
         "total", "currency", "ocr_confidence", "is_anomaly", "anomaly_reason",
     ]
     df_view = pd.DataFrame(details)[[c for c in display_cols if c in details[0]]]
+    if display_currency == "INR" and "total" in df_view.columns:
+        df_view["total_inr"] = (df_view["total"].astype(float) * usd_to_inr).round(2)
     st.dataframe(df_view, use_container_width=True)
 
 
-def _render_anomalies_tab(db: DatabaseManager, snapshot: dict[str, Any]) -> None:
+def _render_anomalies_tab(
+    db: DatabaseManager,
+    snapshot: dict[str, Any],
+    display_currency: str = "USD",
+    usd_to_inr: float = DEFAULT_USD_TO_INR,
+) -> None:
     """Render Tab 3: SciPy Anomaly Detection, Hypothesis Test, and Duplicate Check."""
     st.subheader("SciPy Anomaly Detection & Duplicate Inspection")
     col1, col2, col3 = st.columns(3)
@@ -547,6 +584,7 @@ def _render_anomalies_tab(db: DatabaseManager, snapshot: dict[str, Any]) -> None
         ct = report.category_test
         st.info(f"**Hypothesis Test:** {ct.summary}")
 
+    symbol = "₹" if display_currency == "INR" else "$"
     if report.anomalies:
         anom_rows = [
             {
@@ -554,7 +592,7 @@ def _render_anomalies_tab(db: DatabaseManager, snapshot: dict[str, Any]) -> None
                 "Vendor": a.vendor_name,
                 "Category": a.category_name,
                 "Date": a.invoice_date,
-                "Total ($)": a.total,
+                f"Total ({symbol})": round(_convert_amount(a.total, display_currency, usd_to_inr), 2),
                 "Reasons": a.reason_text,
             }
             for a in report.anomalies
@@ -570,7 +608,9 @@ def _render_anomalies_tab(db: DatabaseManager, snapshot: dict[str, Any]) -> None
             {
                 "Vendor": m.key.vendor_norm.title(),
                 "Date": m.key.invoice_date,
-                "Total ($)": m.key.total_cents / 100.0,
+                f"Total ({symbol})": round(
+                    _convert_amount(m.key.total_cents / 100.0, display_currency, usd_to_inr), 2
+                ),
                 "Occurrences": m.count,
             }
             for m in duplicates
@@ -580,7 +620,24 @@ def _render_anomalies_tab(db: DatabaseManager, snapshot: dict[str, Any]) -> None
         st.caption("No duplicate invoices detected in SQLite.")
 
 
-def _render_chatbot_tab(db: DatabaseManager) -> None:
+def _localize_bot_currency(text: str, display_currency: str, usd_to_inr: float) -> str:
+    """Convert $-formatted amounts in chatbot responses to INR (₹) when INR is selected."""
+    if display_currency != "INR":
+        return text
+    import re
+
+    def _repl(match: re.Match[str]) -> str:
+        val = float(match.group(1).replace(",", ""))
+        return _format_money(val, "INR", usd_to_inr)
+
+    return re.sub(r"\$([0-9][0-9,]*(?:\.[0-9]{1,2})?)", _repl, text)
+
+
+def _render_chatbot_tab(
+    db: DatabaseManager,
+    display_currency: str = "INR",
+    usd_to_inr: float = DEFAULT_USD_TO_INR,
+) -> None:
     """Render Tab 4: NLTK Expense Intelligence Chatbot."""
     st.subheader("Ask Questions About Your Expenses")
     bot = ExpenseChatbot(db=db)
@@ -605,9 +662,10 @@ def _render_chatbot_tab(db: DatabaseManager) -> None:
 
     if prompt:
         resp = bot.ask(prompt)
+        formatted_answer = _localize_bot_currency(resp.answer, display_currency, usd_to_inr)
         st.session_state["chat_history"].append({"role": "user", "content": prompt})
         st.session_state["chat_history"].append(
-            {"role": "assistant", "content": f"**[{resp.intent}]** {resp.answer}"}
+            {"role": "assistant", "content": f"**[{resp.intent}]** {formatted_answer}"}
         )
 
     for msg in st.session_state["chat_history"]:
@@ -615,10 +673,27 @@ def _render_chatbot_tab(db: DatabaseManager) -> None:
             st.markdown(msg["content"])
 
 
-def _render_sidebar(db: DatabaseManager, snapshot: dict[str, Any]) -> None:
-    """Render sidebar KPIs, demo dataset controls, and architecture summary."""
+def _render_sidebar(db: DatabaseManager, snapshot: dict[str, Any]) -> tuple[str, float]:
+    """Render sidebar KPIs, currency selector, demo controls, and architecture summary."""
     with st.sidebar:
         st.header("System Controls")
+        currency_choice = st.radio(
+            "Display Currency",
+            options=["INR (₹)", "USD ($)"],
+            index=0,
+            horizontal=True,
+        )
+        display_currency = "INR" if currency_choice.startswith("INR") else "USD"
+        usd_to_inr = DEFAULT_USD_TO_INR
+        if display_currency == "INR":
+            usd_to_inr = st.number_input(
+                "USD → INR Rate",
+                min_value=1.0,
+                max_value=500.0,
+                value=DEFAULT_USD_TO_INR,
+                step=0.5,
+            )
+
         df: pd.DataFrame = snapshot["cleaned_df"]
         anomaly_count = (
             run_anomaly_detection(
@@ -633,7 +708,7 @@ def _render_sidebar(db: DatabaseManager, snapshot: dict[str, Any]) -> None:
 
         total_spend = float(df["total"].sum()) if not df.empty else 0.0
         st.metric("Stored Invoices", len(df))
-        st.metric("Total Spend", f"${total_spend:,.2f}")
+        st.metric("Total Spend", _format_money(total_spend, display_currency, usd_to_inr))
         st.metric("Flagged Anomalies", anomaly_count)
 
         st.divider()
@@ -660,6 +735,7 @@ def _render_sidebar(db: DatabaseManager, snapshot: dict[str, Any]) -> None:
             "Pipeline: OpenCV -> Tesseract OCR -> NLTK Extraction -> "
             "TF-IDF/LogReg -> SciPy Anomalies -> SQLite"
         )
+    return display_currency, float(usd_to_inr)
 
 
 def main() -> None:
@@ -679,7 +755,7 @@ def main() -> None:
         seed_demo_database(db)
 
     snapshot = load_dashboard_snapshot(db)
-    _render_sidebar(db, snapshot)
+    display_currency, usd_to_inr = _render_sidebar(db, snapshot)
 
     tab1, tab2, tab3, tab4 = st.tabs([
         "Receipt Upload & Extract",
@@ -690,11 +766,11 @@ def main() -> None:
     with tab1:
         _render_upload_tab(db, snapshot["trie"])
     with tab2:
-        _render_analytics_tab(snapshot)
+        _render_analytics_tab(snapshot, display_currency=display_currency, usd_to_inr=usd_to_inr)
     with tab3:
-        _render_anomalies_tab(db, snapshot)
+        _render_anomalies_tab(db, snapshot, display_currency=display_currency, usd_to_inr=usd_to_inr)
     with tab4:
-        _render_chatbot_tab(db)
+        _render_chatbot_tab(db, display_currency=display_currency, usd_to_inr=usd_to_inr)
 
 
 if __name__ == "__main__":
