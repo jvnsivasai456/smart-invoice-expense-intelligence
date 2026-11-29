@@ -237,7 +237,13 @@ class ExpenseChatbot:
             return "duplicate_invoices"
 
         if ("top" in lemma_set or entities.top_n is not None) and (
-            lemma_set & {"vendor", "merchant", "spender", "supplier", "store"}
+            lemma_set & {
+                "vendor", "vendors",
+                "merchant", "merchants",
+                "spender", "spenders",
+                "supplier", "suppliers",
+                "store", "stores",
+            }
         ):
             return "top_vendors"
 
