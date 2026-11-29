@@ -16,6 +16,7 @@ from pathlib import Path
 import sys
 from typing import Any
 
+import altair as alt
 import cv2
 import nltk
 import numpy as np
@@ -31,12 +32,7 @@ from algo.duplicates import DuplicateDetector, DuplicateMatch
 from algo.ranking import VendorSpend, top_n_vendors
 from algo.trie import VendorTrie
 from analysis.anomalies import AnomalyReport, persist_anomalies, run_anomaly_detection
-from analysis.eda import (
-    clean_expenses_with_report,
-    plot_spend_by_category,
-    plot_spend_by_month,
-    plot_spend_by_vendor,
-)
+from analysis.eda import clean_expenses_with_report
 from chatbot.bot import ExpenseChatbot
 from config import (
     ANOMALY_HYPOTHESIS_ALPHA,
@@ -518,41 +514,186 @@ def _render_analytics_tab(
     display_currency: str = "INR",
     usd_to_inr: float = DEFAULT_USD_TO_INR,
 ) -> None:
-    """Render Tab 2: Spending KPIs, EDA Charts, and Invoice Table."""
-    st.subheader("Expense Analytics & EDA")
+    """Render Tab 2: Interactive Filters, KPIs, Altair Charts, and Exportable Table."""
+    st.subheader("Interactive Expense Analytics")
     details: list[dict[str, Any]] = snapshot["details"]
     cleaned_df: pd.DataFrame = snapshot["cleaned_df"]
     if not details or cleaned_df.empty:
         st.info("No invoices in SQLite yet. Process images or upload a receipt first.")
         return
 
-    total_spend = float(cleaned_df["total"].sum())
-    avg_spend = float(cleaned_df["total"].mean())
-    anomaly_count = sum(1 for d in details if d.get("is_anomaly"))
+    symbol = "₹" if display_currency == "INR" else "$"
+    scale = usd_to_inr if display_currency == "INR" else 1.0
+
+    work_df = pd.DataFrame(details).copy()
+    work_df["parsed_date"] = pd.to_datetime(work_df["invoice_date"], errors="coerce").dt.date
+    work_df["display_total"] = (work_df["total"].astype(float) * scale).round(2)
+    work_df["is_anomaly_bool"] = work_df.get("is_anomaly", 0).astype(bool)
+
+    valid_dates = [d for d in work_df["parsed_date"].dropna().tolist()]
+    min_d = min(valid_dates) if valid_dates else date.today()
+    max_d = max(valid_dates) if valid_dates else date.today()
+
+    all_cats = sorted(work_df["category_name"].dropna().astype(str).unique().tolist())
+    all_vendors = sorted(work_df["vendor_name"].dropna().astype(str).unique().tolist())
+
+    with st.expander("Filters", expanded=True):
+        f1, f2, f3, f4 = st.columns([1.4, 1.4, 1.6, 0.8])
+        date_range = f1.date_input(
+            "Date Range",
+            value=(min_d, max_d),
+            min_value=min_d,
+            max_value=max_d,
+        )
+        selected_cats = f2.multiselect("Categories", options=all_cats, default=all_cats)
+        selected_vendors = f3.multiselect(
+            "Vendors (leave empty for all)",
+            options=all_vendors,
+            default=[],
+        )
+        only_anomalies = f4.checkbox("Anomalies Only", value=False)
+
+    filtered = work_df.copy()
+    if isinstance(date_range, tuple) and len(date_range) == 2:
+        start_d, end_d = date_range
+        filtered = filtered[
+            (filtered["parsed_date"] >= start_d) & (filtered["parsed_date"] <= end_d)
+        ]
+    elif not isinstance(date_range, tuple):
+        filtered = filtered[filtered["parsed_date"] == date_range]
+
+    if selected_cats:
+        filtered = filtered[filtered["category_name"].isin(selected_cats)]
+    else:
+        filtered = filtered.iloc[0:0]
+
+    if selected_vendors:
+        filtered = filtered[filtered["vendor_name"].isin(selected_vendors)]
+
+    if only_anomalies:
+        filtered = filtered[filtered["is_anomaly_bool"]]
+
+    if filtered.empty:
+        st.warning("No invoices match the current filter selection.")
+        return
+
+    total_spend = float(filtered["total"].sum())
+    avg_spend = float(filtered["total"].mean())
+    anomaly_count = int(filtered["is_anomaly_bool"].sum())
 
     k1, k2, k3, k4 = st.columns(4)
     k1.metric("Total Spend", _format_money(total_spend, display_currency, usd_to_inr))
-    k2.metric("Invoices", str(len(cleaned_df)))
+    k2.metric("Invoices", str(len(filtered)))
     k3.metric("Average Invoice", _format_money(avg_spend, display_currency, usd_to_inr))
     k4.metric("Flagged Anomalies", str(anomaly_count))
 
+    cat_agg = (
+        filtered.groupby("category_name", as_index=False)
+        .agg(spend=("display_total", "sum"), invoices=("invoice_id", "count"))
+        .sort_values("spend", ascending=False)
+    )
     c1, c2 = st.columns(2)
     with c1:
-        st.pyplot(plot_spend_by_category(cleaned_df), clear_figure=True)
+        st.markdown(f"**Spend by Category ({symbol})**")
+        cat_bar = (
+            alt.Chart(cat_agg)
+            .mark_bar(cornerRadiusTopRight=6, cornerRadiusBottomRight=6)
+            .encode(
+                x=alt.X("spend:Q", title=f"Total Spend ({symbol})"),
+                y=alt.Y("category_name:N", sort="-x", title="Category"),
+                color=alt.Color("category_name:N", legend=None),
+                tooltip=[
+                    alt.Tooltip("category_name:N", title="Category"),
+                    alt.Tooltip("spend:Q", title=f"Spend ({symbol})", format=",.2f"),
+                    alt.Tooltip("invoices:Q", title="Invoices"),
+                ],
+            )
+            .properties(height=300)
+        )
+        st.altair_chart(cat_bar, use_container_width=True)
+
     with c2:
-        st.pyplot(plot_spend_by_month(cleaned_df), clear_figure=True)
+        st.markdown("**Category Share**")
+        cat_donut = (
+            alt.Chart(cat_agg)
+            .mark_arc(innerRadius=55, outerRadius=110)
+            .encode(
+                theta=alt.Theta("spend:Q"),
+                color=alt.Color("category_name:N", title="Category"),
+                tooltip=[
+                    alt.Tooltip("category_name:N", title="Category"),
+                    alt.Tooltip("spend:Q", title=f"Spend ({symbol})", format=",.2f"),
+                    alt.Tooltip("invoices:Q", title="Invoices"),
+                ],
+            )
+            .properties(height=300)
+        )
+        st.altair_chart(cat_donut, use_container_width=True)
 
-    st.pyplot(plot_spend_by_vendor(cleaned_df, top_n=EDA_TOP_VENDORS_N), clear_figure=True)
+    c3, c4 = st.columns(2)
+    with c3:
+        st.markdown(f"**Spend Over Time ({symbol})**")
+        time_agg = (
+            filtered.assign(date_str=filtered["invoice_date"].astype(str))
+            .groupby("date_str", as_index=False)
+            .agg(spend=("display_total", "sum"), invoices=("invoice_id", "count"))
+            .sort_values("date_str")
+        )
+        trend_chart = (
+            alt.Chart(time_agg)
+            .mark_area(line={"color": "#2563eb"}, color="#93c5fd", opacity=0.45, point=True)
+            .encode(
+                x=alt.X("date_str:T", title="Invoice Date"),
+                y=alt.Y("spend:Q", title=f"Spend ({symbol})"),
+                tooltip=[
+                    alt.Tooltip("date_str:T", title="Date"),
+                    alt.Tooltip("spend:Q", title=f"Spend ({symbol})", format=",.2f"),
+                    alt.Tooltip("invoices:Q", title="Invoices"),
+                ],
+            )
+            .properties(height=300)
+        )
+        st.altair_chart(trend_chart, use_container_width=True)
 
-    st.markdown("### All Stored Invoices")
+    with c4:
+        st.markdown(f"**Top {EDA_TOP_VENDORS_N} Vendors ({symbol})**")
+        vend_agg = (
+            filtered.groupby("vendor_name", as_index=False)
+            .agg(spend=("display_total", "sum"), invoices=("invoice_id", "count"))
+            .sort_values("spend", ascending=False)
+            .head(EDA_TOP_VENDORS_N)
+        )
+        vend_chart = (
+            alt.Chart(vend_agg)
+            .mark_bar(cornerRadiusTopRight=6, cornerRadiusBottomRight=6, color="#0ea5e9")
+            .encode(
+                x=alt.X("spend:Q", title=f"Spend ({symbol})"),
+                y=alt.Y("vendor_name:N", sort="-x", title="Vendor"),
+                tooltip=[
+                    alt.Tooltip("vendor_name:N", title="Vendor"),
+                    alt.Tooltip("spend:Q", title=f"Spend ({symbol})", format=",.2f"),
+                    alt.Tooltip("invoices:Q", title="Invoices"),
+                ],
+            )
+            .properties(height=300)
+        )
+        st.altair_chart(vend_chart, use_container_width=True)
+
+    st.markdown("### Filtered Invoices")
     display_cols = [
         "invoice_id", "invoice_date", "vendor_name", "category_name",
-        "total", "currency", "ocr_confidence", "is_anomaly", "anomaly_reason",
+        "display_total", "currency", "ocr_confidence", "is_anomaly_bool", "anomaly_reason",
     ]
-    df_view = pd.DataFrame(details)[[c for c in display_cols if c in details[0]]]
-    if display_currency == "INR" and "total" in df_view.columns:
-        df_view["total_inr"] = (df_view["total"].astype(float) * usd_to_inr).round(2)
+    df_view = filtered[[c for c in display_cols if c in filtered.columns]].rename(
+        columns={"display_total": f"total ({symbol})", "is_anomaly_bool": "is_anomaly"}
+    )
     st.dataframe(df_view, use_container_width=True)
+    st.download_button(
+        label="Download Filtered CSV",
+        data=df_view.to_csv(index=False).encode("utf-8"),
+        file_name="filtered_expenses.csv",
+        mime="text/csv",
+    )
 
 
 def _render_anomalies_tab(
