@@ -22,6 +22,7 @@ if __package__ in (None, ""):
         sys.path.insert(0, _ROOT_DIR)
 
 from config import (
+    ANOMALY_DEFAULT_TEST,
     ANOMALY_HYPOTHESIS_ALPHA,
     ANOMALY_IQR_MULTIPLIER,
     ANOMALY_MIN_SAMPLES,
@@ -256,7 +257,7 @@ def detect_iqr_outliers(
 
 def run_category_hypothesis_test(
     category_totals: dict[str, list[float]],
-    test: str = "kruskal",
+    test: str = ANOMALY_DEFAULT_TEST,
     alpha: float = ANOMALY_HYPOTHESIS_ALPHA,
     min_samples: int = ANOMALY_MIN_SAMPLES,
 ) -> CategoryTestResult:
@@ -316,11 +317,12 @@ def run_category_hypothesis_test(
         }
 
     arrays = list(groups.values())
+    test_name = "Kruskal-Wallis" if test == "kruskal" else "One-way ANOVA"
     # Check if all values across groups are identical
     all_vals = np.concatenate(arrays)
     if np.all(all_vals == all_vals[0]):
         return CategoryTestResult(
-            test_name=test,
+            test_name=test_name,
             statistic=0.0,
             p_value=1.0,
             alpha=alpha_f,
@@ -331,10 +333,8 @@ def run_category_hypothesis_test(
 
     if test == "kruskal":
         stat, p = stats.kruskal(*arrays)
-        test_name = "Kruskal-Wallis"
     else:
         stat, p = stats.f_oneway(*arrays)
-        test_name = "One-way ANOVA"
 
     return CategoryTestResult(
         test_name=test_name,
@@ -355,7 +355,7 @@ def run_anomaly_detection(
     db: DatabaseManager,
     zscore_threshold: float = ANOMALY_ZSCORE_THRESHOLD,
     iqr_multiplier: float = ANOMALY_IQR_MULTIPLIER,
-    hypothesis_test: str = "kruskal",
+    hypothesis_test: str = ANOMALY_DEFAULT_TEST,
     alpha: float = ANOMALY_HYPOTHESIS_ALPHA,
     min_samples: int = ANOMALY_MIN_SAMPLES,
 ) -> AnomalyReport:
@@ -599,8 +599,8 @@ def main(argv: list[str] | None = None) -> int:
         help="Update is_anomaly and anomaly_reason columns in SQLite.",
     )
     parser.add_argument(
-        "--test", choices=["kruskal", "anova"], default="kruskal",
-        help="Hypothesis test to run (default: kruskal).",
+        "--test", choices=["kruskal", "anova"], default=ANOMALY_DEFAULT_TEST,
+        help=f"Hypothesis test to run (default: {ANOMALY_DEFAULT_TEST}).",
     )
     parser.add_argument(
         "--alpha", type=float, default=ANOMALY_HYPOTHESIS_ALPHA,

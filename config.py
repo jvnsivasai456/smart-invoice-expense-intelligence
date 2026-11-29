@@ -40,7 +40,11 @@ DEFAULT_CURRENCY: str = "USD"
 SUPPORTED_IMAGE_SUFFIXES: tuple[str, ...] = (".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff")
 OCR_MIN_CONFIDENCE: float = 50.0
 ANOMALY_ZSCORE_THRESHOLD: float = 2.5
+ANOMALY_MODIFIED_ZSCORE_THRESHOLD: float = 3.5
 ANOMALY_IQR_MULTIPLIER: float = 1.5
+ANOMALY_HYPOTHESIS_ALPHA: float = 0.05
+ANOMALY_MIN_SAMPLES: int = 3
+ANOMALY_DEFAULT_TEST: str = "kruskal"
 
 # EDA defaults
 EDA_TOP_VENDORS_N: int = 10

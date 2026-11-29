@@ -189,6 +189,7 @@ def test_pipeline_batch_mixed_valid_corrupt_and_unextractable_isolation(
         preprocess: bool = True,
         preprocess_stage: str | None = None,
     ) -> OCRResult:
+        """Return deterministic OCR outputs or errors per test image path."""
         p = Path(image_path)
         if p == corrupt_img:
             raise OCRError("Could not decode corrupt image")
@@ -346,6 +347,7 @@ def test_pipeline_cli_entrypoint(
         image_path: Path | str,
         **_kwargs: Any,
     ) -> OCRResult:
+        """Return valid OCR text for img_a and empty text for img_b."""
         if Path(image_path) == img_a:
             return OCRResult(
                 text="STARBUCKS COFFEE\nDate: 2026-10-02\nTOTAL: $15.39",
@@ -390,6 +392,7 @@ def test_pipeline_cli_entrypoint(
         preprocess: bool = True,
         preprocess_stage: str | None = None,
     ) -> OCRResult:
+        """Record preprocessing flags passed by the CLI."""
         seen_flags.append((preprocess, preprocess_stage))
         return OCRResult(
             text="STARBUCKS COFFEE\nDate: 2026-10-02\nTOTAL: $15.39",

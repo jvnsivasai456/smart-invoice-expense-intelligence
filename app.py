@@ -43,6 +43,7 @@ from config import (
     DB_PATH,
     DEFAULT_CATEGORIES,
     DEFAULT_CURRENCY,
+    EDA_TOP_VENDORS_N,
     ML_MODEL_PATH,
     ensure_directories,
     get_logger,
@@ -402,7 +403,7 @@ def _render_analytics_tab(snapshot: dict[str, Any]) -> None:
     with c2:
         st.pyplot(plot_spend_by_month(cleaned_df), clear_figure=True)
 
-    st.pyplot(plot_spend_by_vendor(cleaned_df, top_n=10), clear_figure=True)
+    st.pyplot(plot_spend_by_vendor(cleaned_df, top_n=EDA_TOP_VENDORS_N), clear_figure=True)
 
     st.markdown("### All Stored Invoices")
     display_cols = [

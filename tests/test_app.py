@@ -84,7 +84,7 @@ def test_save_edited_invoice_duplicate_warning_and_snapshot(tmp_path: Path) -> N
 
 
 def test_streamlit_app_renders_without_exceptions() -> None:
-    """Smoke-test the Streamlit app entrypoint using AppTest."""
+    """Smoke-test the Streamlit app entrypoint and chatbot interaction via AppTest."""
     from streamlit.testing.v1 import AppTest
 
     app_path = Path(__file__).resolve().parent.parent / "app.py"
@@ -92,4 +92,11 @@ def test_streamlit_app_renders_without_exceptions() -> None:
     at.run()
     assert not at.exception
     assert len(at.tabs) == 4
+
+    # Trigger one chatbot preset query button and verify clean rerun
+    top_btn = next((b for b in at.button if b.label == "Top 5 vendors"), None)
+    assert top_btn is not None
+    top_btn.click().run()
+    assert not at.exception
+    assert any("top_vendors" in m.value for m in at.markdown)
 

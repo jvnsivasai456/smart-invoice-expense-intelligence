@@ -222,6 +222,7 @@ def test_ocr_result_and_engine_validation_and_errors(
     monkeypatch.setattr("vision.ocr.resolve_tesseract_cmd", lambda _cmd=None: "tesseract")
 
     def _raise_tesseract_error(*_args: Any, **_kwargs: Any) -> dict[str, list[Any]]:
+        """Simulate a pytesseract runtime failure."""
         raise pytesseract.TesseractError(1, "boom")
 
     monkeypatch.setattr(pytesseract, "image_to_data", _raise_tesseract_error)
@@ -231,6 +232,7 @@ def test_ocr_result_and_engine_validation_and_errors(
 
     # Wrap PreprocessingError during preprocess=True as OCRError
     def _raise_prep_error(*_args: Any, **_kwargs: Any) -> Any:
+        """Simulate an OpenCV preprocessing failure."""
         raise PreprocessingError("prep failed")
 
     monkeypatch.setattr("vision.ocr.preprocess_image", _raise_prep_error)
@@ -322,6 +324,7 @@ def test_compare_ocr_preprocessing_and_cli_20_images_mocked(
     monkeypatch.setattr("vision.ocr.resolve_tesseract_cmd", lambda _cmd=None: "tesseract")
 
     def _mock_image_to_data(image: np.ndarray, **_kwargs: Any) -> dict[str, list[Any]]:
+        """Return higher-confidence tokens for 2D preprocessed images."""
         # Preprocessed images arrive as 2D grayscale; raw arrives as 3D BGR
         if image.ndim == 2:
             return _fake_tesseract_dict([[("VENDOR", 95.0), ("1", 95.0)], [("TOTAL", 94.0), ("$10.00", 96.0)]])
