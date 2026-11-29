@@ -1,0 +1,52 @@
+{
+  "receipt_id": "receipt_11",
+  "vendor": "AMTRAK RAIL",
+  "category": "travel",
+  "invoice_number": "AM-3120",
+  "date": "2026-10-21",
+  "display_date": "10/21/2026",
+  "subtotal": 72.0,
+  "tax": 3.6,
+  "total": 75.6,
+  "items": [
+    {
+      "description": "Coach Ticket",
+      "quantity": 1,
+      "unit_price": 64.0,
+      "line_total": 64.0
+    },
+    {
+      "description": "Quiet Car Seat",
+      "quantity": 1,
+      "unit_price": 8.0,
+      "line_total": 8.0
+    }
+  ],
+  "raw_text": "AMTRAK RAIL\nInvoice: AM-3120\nDate: 10/21/2026\n----------------------------------------\nITEM                     QTY      AMOUNT\nCoach Ticket              1      $64.00\nQuiet Car Seat            1       $8.00\n----------------------------------------\nSUBTOTAL:                      $  72.00\nTAX:                           $   3.60\nTOTAL:                         $  75.60\nTHANK YOU FOR YOUR BUSINESS",
+  "condition": "tilted",
+  "angle_deg": -6.5,
+  "spec": {
+    "receipt_id": "receipt_11",
+    "vendor": "AMTRAK RAIL",
+    "category": "travel",
+    "invoice_number": "AM-3120",
+    "iso_date": "2026-10-21",
+    "display_date": "10/21/2026",
+    "items": [
+      [
+        "Coach Ticket",
+        1,
+        64.0
+      ],
+      [
+        "Quiet Car Seat",
+        1,
+        8.0
+      ]
+    ],
+    "tax_rate": 0.05,
+    "condition": "tilted",
+    "angle_deg": -6.5,
+    "seed": 111
+  }
+}

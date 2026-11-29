@@ -12,6 +12,7 @@ BASE_DIR: Path = Path(__file__).resolve().parent
 DATA_DIR: Path = BASE_DIR / "data"
 IMAGES_DIR: Path = DATA_DIR / "images"
 LABELS_DIR: Path = DATA_DIR / "labels"
+SAMPLES_DIR: Path = DATA_DIR / "samples"
 DB_DIR: Path = BASE_DIR / "db"
 ML_DIR: Path = BASE_DIR / "ml"
 MODELS_DIR: Path = ML_DIR / "models"
@@ -36,6 +37,22 @@ OCR_MIN_CONFIDENCE: float = 50.0
 ANOMALY_ZSCORE_THRESHOLD: float = 2.5
 ANOMALY_IQR_MULTIPLIER: float = 1.5
 
+# OpenCV preprocessing configuration
+PREPROCESS_MIN_DIMENSION: int = 20
+PREPROCESS_MEDIAN_KSIZE: int = 3
+PREPROCESS_GAUSSIAN_KSIZE: tuple[int, int] = (5, 5)
+PREPROCESS_BILATERAL_D: int = 5
+PREPROCESS_BILATERAL_SIGMA_COLOR: float = 50.0
+PREPROCESS_BILATERAL_SIGMA_SPACE: float = 50.0
+PREPROCESS_ADAPTIVE_BLOCK_SIZE: int = 21
+PREPROCESS_ADAPTIVE_C: int = 10
+PREPROCESS_CANNY_LOW: int = 50
+PREPROCESS_CANNY_HIGH: int = 150
+PREPROCESS_CONTOUR_MIN_AREA_RATIO: float = 0.15
+PREPROCESS_DESKEW_MIN_ANGLE: float = 0.5
+PREPROCESS_DESKEW_MAX_ANGLE: float = 45.0
+PREPROCESS_SAMPLE_COUNT: int = 5
+
 # Logging configuration
 LOG_LEVEL: str = "INFO"
 LOG_FORMAT: str = "%(asctime)s | %(levelname)s | %(name)s | %(message)s"
@@ -43,7 +60,7 @@ LOG_FORMAT: str = "%(asctime)s | %(levelname)s | %(name)s | %(message)s"
 
 def ensure_directories() -> None:
     """Create required runtime data directories if they do not already exist."""
-    for directory in (DATA_DIR, IMAGES_DIR, LABELS_DIR, MODELS_DIR):
+    for directory in (DATA_DIR, IMAGES_DIR, LABELS_DIR, SAMPLES_DIR, MODELS_DIR):
         directory.mkdir(parents=True, exist_ok=True)
 
 

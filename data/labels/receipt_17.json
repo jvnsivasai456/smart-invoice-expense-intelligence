@@ -1,0 +1,52 @@
+{
+  "receipt_id": "receipt_17",
+  "vendor": "CITY WATER UTILITY",
+  "category": "utilities",
+  "invoice_number": "CW-1180",
+  "date": "2026-11-03",
+  "display_date": "2026-11-03",
+  "subtotal": 66.5,
+  "tax": 2.66,
+  "total": 69.16,
+  "items": [
+    {
+      "description": "Water Supply Base",
+      "quantity": 1,
+      "unit_price": 42.5,
+      "line_total": 42.5
+    },
+    {
+      "description": "Sewer Service",
+      "quantity": 1,
+      "unit_price": 24.0,
+      "line_total": 24.0
+    }
+  ],
+  "raw_text": "CITY WATER UTILITY\nInvoice: CW-1180\nDate: 2026-11-03\n----------------------------------------\nITEM                     QTY      AMOUNT\nWater Supply Base         1      $42.50\nSewer Service             1      $24.00\n----------------------------------------\nSUBTOTAL:                      $  66.50\nTAX:                           $   2.66\nTOTAL:                         $  69.16\nTHANK YOU FOR YOUR BUSINESS",
+  "condition": "scanned_tilted",
+  "angle_deg": -8.0,
+  "spec": {
+    "receipt_id": "receipt_17",
+    "vendor": "CITY WATER UTILITY",
+    "category": "utilities",
+    "invoice_number": "CW-1180",
+    "iso_date": "2026-11-03",
+    "display_date": "2026-11-03",
+    "items": [
+      [
+        "Water Supply Base",
+        1,
+        42.5
+      ],
+      [
+        "Sewer Service",
+        1,
+        24.0
+      ]
+    ],
+    "tax_rate": 0.04,
+    "condition": "scanned_tilted",
+    "angle_deg": -8.0,
+    "seed": 117
+  }
+}

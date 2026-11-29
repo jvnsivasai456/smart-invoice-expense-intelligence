@@ -1,0 +1,52 @@
+{
+  "receipt_id": "receipt_16",
+  "vendor": "AT&T WIRELESS",
+  "category": "utilities",
+  "invoice_number": "AT-9401",
+  "date": "2026-11-01",
+  "display_date": "11/01/2026",
+  "subtotal": 90.0,
+  "tax": 8.1,
+  "total": 98.1,
+  "items": [
+    {
+      "description": "Unlimited Data Plan",
+      "quantity": 1,
+      "unit_price": 75.0,
+      "line_total": 75.0
+    },
+    {
+      "description": "International Pass",
+      "quantity": 1,
+      "unit_price": 15.0,
+      "line_total": 15.0
+    }
+  ],
+  "raw_text": "AT&T WIRELESS\nInvoice: AT-9401\nDate: 11/01/2026\n----------------------------------------\nITEM                     QTY      AMOUNT\nUnlimited Data Plan       1      $75.00\nInternational Pass        1      $15.00\n----------------------------------------\nSUBTOTAL:                      $  90.00\nTAX:                           $   8.10\nTOTAL:                         $  98.10\nTHANK YOU FOR YOUR BUSINESS",
+  "condition": "tilted",
+  "angle_deg": -8.5,
+  "spec": {
+    "receipt_id": "receipt_16",
+    "vendor": "AT&T WIRELESS",
+    "category": "utilities",
+    "invoice_number": "AT-9401",
+    "iso_date": "2026-11-01",
+    "display_date": "11/01/2026",
+    "items": [
+      [
+        "Unlimited Data Plan",
+        1,
+        75.0
+      ],
+      [
+        "International Pass",
+        1,
+        15.0
+      ]
+    ],
+    "tax_rate": 0.09,
+    "condition": "tilted",
+    "angle_deg": -8.5,
+    "seed": 116
+  }
+}

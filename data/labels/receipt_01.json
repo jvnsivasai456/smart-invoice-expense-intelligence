@@ -1,0 +1,52 @@
+{
+  "receipt_id": "receipt_01",
+  "vendor": "STARBUCKS COFFEE",
+  "category": "food",
+  "invoice_number": "INV-1001",
+  "date": "2026-10-02",
+  "display_date": "2026-10-02",
+  "subtotal": 14.25,
+  "tax": 1.14,
+  "total": 15.39,
+  "items": [
+    {
+      "description": "Caffe Latte",
+      "quantity": 2,
+      "unit_price": 5.25,
+      "line_total": 10.5
+    },
+    {
+      "description": "Butter Croissant",
+      "quantity": 1,
+      "unit_price": 3.75,
+      "line_total": 3.75
+    }
+  ],
+  "raw_text": "STARBUCKS COFFEE\nInvoice: INV-1001\nDate: 2026-10-02\n----------------------------------------\nITEM                     QTY      AMOUNT\nCaffe Latte               2      $10.50\nButter Croissant          1       $3.75\n----------------------------------------\nSUBTOTAL:                      $  14.25\nTAX:                           $   1.14\nTOTAL:                         $  15.39\nTHANK YOU FOR YOUR BUSINESS",
+  "condition": "perspective",
+  "angle_deg": 8.0,
+  "spec": {
+    "receipt_id": "receipt_01",
+    "vendor": "STARBUCKS COFFEE",
+    "category": "food",
+    "invoice_number": "INV-1001",
+    "iso_date": "2026-10-02",
+    "display_date": "2026-10-02",
+    "items": [
+      [
+        "Caffe Latte",
+        2,
+        5.25
+      ],
+      [
+        "Butter Croissant",
+        1,
+        3.75
+      ]
+    ],
+    "tax_rate": 0.08,
+    "condition": "perspective",
+    "angle_deg": 8.0,
+    "seed": 101
+  }
+}

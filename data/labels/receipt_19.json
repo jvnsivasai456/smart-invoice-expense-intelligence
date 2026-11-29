@@ -1,0 +1,52 @@
+{
+  "receipt_id": "receipt_19",
+  "vendor": "UPS STORE",
+  "category": "other",
+  "invoice_number": "UP-8033",
+  "date": "2026-11-07",
+  "display_date": "Nov 07, 2026",
+  "subtotal": 28.0,
+  "tax": 2.24,
+  "total": 30.24,
+  "items": [
+    {
+      "description": "Ground Shipping",
+      "quantity": 1,
+      "unit_price": 18.75,
+      "line_total": 18.75
+    },
+    {
+      "description": "Bubble Wrap Roll",
+      "quantity": 1,
+      "unit_price": 9.25,
+      "line_total": 9.25
+    }
+  ],
+  "raw_text": "UPS STORE\nInvoice: UP-8033\nDate: Nov 07, 2026\n----------------------------------------\nITEM                     QTY      AMOUNT\nGround Shipping           1      $18.75\nBubble Wrap Roll          1       $9.25\n----------------------------------------\nSUBTOTAL:                      $  28.00\nTAX:                           $   2.24\nTOTAL:                         $  30.24\nTHANK YOU FOR YOUR BUSINESS",
+  "condition": "tilted",
+  "angle_deg": 7.0,
+  "spec": {
+    "receipt_id": "receipt_19",
+    "vendor": "UPS STORE",
+    "category": "other",
+    "invoice_number": "UP-8033",
+    "iso_date": "2026-11-07",
+    "display_date": "Nov 07, 2026",
+    "items": [
+      [
+        "Ground Shipping",
+        1,
+        18.75
+      ],
+      [
+        "Bubble Wrap Roll",
+        1,
+        9.25
+      ]
+    ],
+    "tax_rate": 0.08,
+    "condition": "tilted",
+    "angle_deg": 7.0,
+    "seed": 119
+  }
+}

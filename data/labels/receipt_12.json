@@ -1,0 +1,52 @@
+{
+  "receipt_id": "receipt_12",
+  "vendor": "OFFICE DEPOT",
+  "category": "office",
+  "invoice_number": "OD-4820",
+  "date": "2026-10-23",
+  "display_date": "2026-10-23",
+  "subtotal": 94.99,
+  "tax": 8.07,
+  "total": 103.06,
+  "items": [
+    {
+      "description": "Laser Toner Cartridge",
+      "quantity": 1,
+      "unit_price": 79.99,
+      "line_total": 79.99
+    },
+    {
+      "description": "Sticky Notes Pack",
+      "quantity": 2,
+      "unit_price": 7.5,
+      "line_total": 15.0
+    }
+  ],
+  "raw_text": "OFFICE DEPOT\nInvoice: OD-4820\nDate: 2026-10-23\n----------------------------------------\nITEM                     QTY      AMOUNT\nLaser Toner Cartridge     1      $79.99\nSticky Notes Pack         2      $15.00\n----------------------------------------\nSUBTOTAL:                      $  94.99\nTAX:                           $   8.07\nTOTAL:                         $ 103.06\nTHANK YOU FOR YOUR BUSINESS",
+  "condition": "tilted",
+  "angle_deg": 10.5,
+  "spec": {
+    "receipt_id": "receipt_12",
+    "vendor": "OFFICE DEPOT",
+    "category": "office",
+    "invoice_number": "OD-4820",
+    "iso_date": "2026-10-23",
+    "display_date": "2026-10-23",
+    "items": [
+      [
+        "Laser Toner Cartridge",
+        1,
+        79.99
+      ],
+      [
+        "Sticky Notes Pack",
+        2,
+        7.5
+      ]
+    ],
+    "tax_rate": 0.085,
+    "condition": "tilted",
+    "angle_deg": 10.5,
+    "seed": 112
+  }
+}

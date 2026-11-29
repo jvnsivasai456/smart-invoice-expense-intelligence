@@ -1,0 +1,52 @@
+{
+  "receipt_id": "receipt_05",
+  "vendor": "FEDEX OFFICE",
+  "category": "other",
+  "invoice_number": "FX-5190",
+  "date": "2026-10-10",
+  "display_date": "2026-10-10",
+  "subtotal": 35.0,
+  "tax": 2.8,
+  "total": 37.8,
+  "items": [
+    {
+      "description": "Express Parcel",
+      "quantity": 1,
+      "unit_price": 26.8,
+      "line_total": 26.8
+    },
+    {
+      "description": "Packing Box",
+      "quantity": 2,
+      "unit_price": 4.1,
+      "line_total": 8.2
+    }
+  ],
+  "raw_text": "FEDEX OFFICE\nInvoice: FX-5190\nDate: 2026-10-10\n----------------------------------------\nITEM                     QTY      AMOUNT\nExpress Parcel            1      $26.80\nPacking Box               2       $8.20\n----------------------------------------\nSUBTOTAL:                      $  35.00\nTAX:                           $   2.80\nTOTAL:                         $  37.80\nTHANK YOU FOR YOUR BUSINESS",
+  "condition": "perspective",
+  "angle_deg": -7.5,
+  "spec": {
+    "receipt_id": "receipt_05",
+    "vendor": "FEDEX OFFICE",
+    "category": "other",
+    "invoice_number": "FX-5190",
+    "iso_date": "2026-10-10",
+    "display_date": "2026-10-10",
+    "items": [
+      [
+        "Express Parcel",
+        1,
+        26.8
+      ],
+      [
+        "Packing Box",
+        2,
+        4.1
+      ]
+    ],
+    "tax_rate": 0.08,
+    "condition": "perspective",
+    "angle_deg": -7.5,
+    "seed": 105
+  }
+}

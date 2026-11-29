@@ -1,0 +1,52 @@
+{
+  "receipt_id": "receipt_18",
+  "vendor": "ACE HARDWARE",
+  "category": "other",
+  "invoice_number": "AH-6412",
+  "date": "2026-11-05",
+  "display_date": "2026-11-05",
+  "subtotal": 35.97,
+  "tax": 3.06,
+  "total": 39.03,
+  "items": [
+    {
+      "description": "Heavy Duty Tape",
+      "quantity": 2,
+      "unit_price": 6.49,
+      "line_total": 12.98
+    },
+    {
+      "description": "Tool Organizer",
+      "quantity": 1,
+      "unit_price": 22.99,
+      "line_total": 22.99
+    }
+  ],
+  "raw_text": "ACE HARDWARE\nInvoice: AH-6412\nDate: 2026-11-05\n----------------------------------------\nITEM                     QTY      AMOUNT\nHeavy Duty Tape           2      $12.98\nTool Organizer            1      $22.99\n----------------------------------------\nSUBTOTAL:                      $  35.97\nTAX:                           $   3.06\nTOTAL:                         $  39.03\nTHANK YOU FOR YOUR BUSINESS",
+  "condition": "noisy_shadow",
+  "angle_deg": 0.0,
+  "spec": {
+    "receipt_id": "receipt_18",
+    "vendor": "ACE HARDWARE",
+    "category": "other",
+    "invoice_number": "AH-6412",
+    "iso_date": "2026-11-05",
+    "display_date": "2026-11-05",
+    "items": [
+      [
+        "Heavy Duty Tape",
+        2,
+        6.49
+      ],
+      [
+        "Tool Organizer",
+        1,
+        22.99
+      ]
+    ],
+    "tax_rate": 0.085,
+    "condition": "noisy_shadow",
+    "angle_deg": 0.0,
+    "seed": 118
+  }
+}

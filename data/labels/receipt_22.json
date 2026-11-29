@@ -1,0 +1,52 @@
+{
+  "receipt_id": "receipt_22",
+  "vendor": "BEST BUY BUSINESS",
+  "category": "office",
+  "invoice_number": "BY-7311",
+  "date": "2026-11-14",
+  "display_date": "2026-11-14",
+  "subtotal": 133.5,
+  "tax": 11.35,
+  "total": 144.85,
+  "items": [
+    {
+      "description": "Ergonomic Keyboard",
+      "quantity": 1,
+      "unit_price": 89.0,
+      "line_total": 89.0
+    },
+    {
+      "description": "Monitor Stand",
+      "quantity": 1,
+      "unit_price": 44.5,
+      "line_total": 44.5
+    }
+  ],
+  "raw_text": "BEST BUY BUSINESS\nInvoice: BY-7311\nDate: 2026-11-14\n----------------------------------------\nITEM                     QTY      AMOUNT\nErgonomic Keyboard        1      $89.00\nMonitor Stand             1      $44.50\n----------------------------------------\nSUBTOTAL:                      $ 133.50\nTAX:                           $  11.35\nTOTAL:                         $ 144.85\nTHANK YOU FOR YOUR BUSINESS",
+  "condition": "perspective",
+  "angle_deg": 11.0,
+  "spec": {
+    "receipt_id": "receipt_22",
+    "vendor": "BEST BUY BUSINESS",
+    "category": "office",
+    "invoice_number": "BY-7311",
+    "iso_date": "2026-11-14",
+    "display_date": "2026-11-14",
+    "items": [
+      [
+        "Ergonomic Keyboard",
+        1,
+        89.0
+      ],
+      [
+        "Monitor Stand",
+        1,
+        44.5
+      ]
+    ],
+    "tax_rate": 0.085,
+    "condition": "perspective",
+    "angle_deg": 11.0,
+    "seed": 122
+  }
+}

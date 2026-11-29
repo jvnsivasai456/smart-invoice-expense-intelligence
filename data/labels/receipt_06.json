@@ -1,0 +1,52 @@
+{
+  "receipt_id": "receipt_06",
+  "vendor": "BLUE BOTTLE COFFEE",
+  "category": "food",
+  "invoice_number": "BB-1104",
+  "date": "2026-10-12",
+  "display_date": "10/12/2026",
+  "subtotal": 17.5,
+  "tax": 1.4,
+  "total": 18.9,
+  "items": [
+    {
+      "description": "Pour Over Coffee",
+      "quantity": 2,
+      "unit_price": 6.0,
+      "line_total": 12.0
+    },
+    {
+      "description": "Almond Tart",
+      "quantity": 1,
+      "unit_price": 5.5,
+      "line_total": 5.5
+    }
+  ],
+  "raw_text": "BLUE BOTTLE COFFEE\nInvoice: BB-1104\nDate: 10/12/2026\n----------------------------------------\nITEM                     QTY      AMOUNT\nPour Over Coffee          2      $12.00\nAlmond Tart               1       $5.50\n----------------------------------------\nSUBTOTAL:                      $  17.50\nTAX:                           $   1.40\nTOTAL:                         $  18.90\nTHANK YOU FOR YOUR BUSINESS",
+  "condition": "scanned_tilted",
+  "angle_deg": 6.5,
+  "spec": {
+    "receipt_id": "receipt_06",
+    "vendor": "BLUE BOTTLE COFFEE",
+    "category": "food",
+    "invoice_number": "BB-1104",
+    "iso_date": "2026-10-12",
+    "display_date": "10/12/2026",
+    "items": [
+      [
+        "Pour Over Coffee",
+        2,
+        6.0
+      ],
+      [
+        "Almond Tart",
+        1,
+        5.5
+      ]
+    ],
+    "tax_rate": 0.08,
+    "condition": "scanned_tilted",
+    "angle_deg": 6.5,
+    "seed": 106
+  }
+}

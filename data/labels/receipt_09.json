@@ -1,0 +1,52 @@
+{
+  "receipt_id": "receipt_09",
+  "vendor": "DELTA AIR LINES",
+  "category": "travel",
+  "invoice_number": "DL-9910",
+  "date": "2026-10-17",
+  "display_date": "Oct 17, 2026",
+  "subtotal": 280.0,
+  "tax": 21.0,
+  "total": 301.0,
+  "items": [
+    {
+      "description": "Flight SFO-LAX",
+      "quantity": 1,
+      "unit_price": 245.0,
+      "line_total": 245.0
+    },
+    {
+      "description": "Checked Bag",
+      "quantity": 1,
+      "unit_price": 35.0,
+      "line_total": 35.0
+    }
+  ],
+  "raw_text": "DELTA AIR LINES\nInvoice: DL-9910\nDate: Oct 17, 2026\n----------------------------------------\nITEM                     QTY      AMOUNT\nFlight SFO-LAX            1     $245.00\nChecked Bag               1      $35.00\n----------------------------------------\nSUBTOTAL:                      $ 280.00\nTAX:                           $  21.00\nTOTAL:                         $ 301.00\nTHANK YOU FOR YOUR BUSINESS",
+  "condition": "noisy_shadow",
+  "angle_deg": 0.0,
+  "spec": {
+    "receipt_id": "receipt_09",
+    "vendor": "DELTA AIR LINES",
+    "category": "travel",
+    "invoice_number": "DL-9910",
+    "iso_date": "2026-10-17",
+    "display_date": "Oct 17, 2026",
+    "items": [
+      [
+        "Flight SFO-LAX",
+        1,
+        245.0
+      ],
+      [
+        "Checked Bag",
+        1,
+        35.0
+      ]
+    ],
+    "tax_rate": 0.075,
+    "condition": "noisy_shadow",
+    "angle_deg": 0.0,
+    "seed": 109
+  }
+}

@@ -1,0 +1,63 @@
+{
+  "receipt_id": "receipt_08",
+  "vendor": "WHOLE FOODS MARKET",
+  "category": "food",
+  "invoice_number": "WF-7721",
+  "date": "2026-10-15",
+  "display_date": "2026-10-15",
+  "subtotal": 21.48,
+  "tax": 0.86,
+  "total": 22.34,
+  "items": [
+    {
+      "description": "Organic Apples",
+      "quantity": 2,
+      "unit_price": 4.5,
+      "line_total": 9.0
+    },
+    {
+      "description": "Sparkling Water",
+      "quantity": 1,
+      "unit_price": 6.99,
+      "line_total": 6.99
+    },
+    {
+      "description": "Sourdough Loaf",
+      "quantity": 1,
+      "unit_price": 5.49,
+      "line_total": 5.49
+    }
+  ],
+  "raw_text": "WHOLE FOODS MARKET\nInvoice: WF-7721\nDate: 2026-10-15\n----------------------------------------\nITEM                     QTY      AMOUNT\nOrganic Apples            2       $9.00\nSparkling Water           1       $6.99\nSourdough Loaf            1       $5.49\n----------------------------------------\nSUBTOTAL:                      $  21.48\nTAX:                           $   0.86\nTOTAL:                         $  22.34\nTHANK YOU FOR YOUR BUSINESS",
+  "condition": "perspective",
+  "angle_deg": 6.0,
+  "spec": {
+    "receipt_id": "receipt_08",
+    "vendor": "WHOLE FOODS MARKET",
+    "category": "food",
+    "invoice_number": "WF-7721",
+    "iso_date": "2026-10-15",
+    "display_date": "2026-10-15",
+    "items": [
+      [
+        "Organic Apples",
+        2,
+        4.5
+      ],
+      [
+        "Sparkling Water",
+        1,
+        6.99
+      ],
+      [
+        "Sourdough Loaf",
+        1,
+        5.49
+      ]
+    ],
+    "tax_rate": 0.04,
+    "condition": "perspective",
+    "angle_deg": 6.0,
+    "seed": 108
+  }
+}

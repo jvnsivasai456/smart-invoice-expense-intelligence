@@ -1,0 +1,52 @@
+{
+  "receipt_id": "receipt_15",
+  "vendor": "COMCAST INTERNET",
+  "category": "utilities",
+  "invoice_number": "CM-2291",
+  "date": "2026-10-29",
+  "display_date": "2026-10-29",
+  "subtotal": 101.99,
+  "tax": 7.14,
+  "total": 109.13,
+  "items": [
+    {
+      "description": "Business Fiber 500",
+      "quantity": 1,
+      "unit_price": 89.99,
+      "line_total": 89.99
+    },
+    {
+      "description": "Modem Rental",
+      "quantity": 1,
+      "unit_price": 12.0,
+      "line_total": 12.0
+    }
+  ],
+  "raw_text": "COMCAST INTERNET\nInvoice: CM-2291\nDate: 2026-10-29\n----------------------------------------\nITEM                     QTY      AMOUNT\nBusiness Fiber 500        1      $89.99\nModem Rental              1      $12.00\n----------------------------------------\nSUBTOTAL:                      $ 101.99\nTAX:                           $   7.14\nTOTAL:                         $ 109.13\nTHANK YOU FOR YOUR BUSINESS",
+  "condition": "perspective",
+  "angle_deg": 10.0,
+  "spec": {
+    "receipt_id": "receipt_15",
+    "vendor": "COMCAST INTERNET",
+    "category": "utilities",
+    "invoice_number": "CM-2291",
+    "iso_date": "2026-10-29",
+    "display_date": "2026-10-29",
+    "items": [
+      [
+        "Business Fiber 500",
+        1,
+        89.99
+      ],
+      [
+        "Modem Rental",
+        1,
+        12.0
+      ]
+    ],
+    "tax_rate": 0.07,
+    "condition": "perspective",
+    "angle_deg": 10.0,
+    "seed": 115
+  }
+}

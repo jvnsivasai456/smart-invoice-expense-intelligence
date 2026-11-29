@@ -1,0 +1,52 @@
+{
+  "receipt_id": "receipt_02",
+  "vendor": "UBER TRIP",
+  "category": "travel",
+  "invoice_number": "UB-2044",
+  "date": "2026-10-04",
+  "display_date": "10/04/2026",
+  "subtotal": 51.0,
+  "tax": 2.55,
+  "total": 53.55,
+  "items": [
+    {
+      "description": "Airport Ride SFO",
+      "quantity": 1,
+      "unit_price": 48.5,
+      "line_total": 48.5
+    },
+    {
+      "description": "Booking Fee",
+      "quantity": 1,
+      "unit_price": 2.5,
+      "line_total": 2.5
+    }
+  ],
+  "raw_text": "UBER TRIP\nInvoice: UB-2044\nDate: 10/04/2026\n----------------------------------------\nITEM                     QTY      AMOUNT\nAirport Ride SFO          1      $48.50\nBooking Fee               1       $2.50\n----------------------------------------\nSUBTOTAL:                      $  51.00\nTAX:                           $   2.55\nTOTAL:                         $  53.55\nTHANK YOU FOR YOUR BUSINESS",
+  "condition": "tilted",
+  "angle_deg": -11.0,
+  "spec": {
+    "receipt_id": "receipt_02",
+    "vendor": "UBER TRIP",
+    "category": "travel",
+    "invoice_number": "UB-2044",
+    "iso_date": "2026-10-04",
+    "display_date": "10/04/2026",
+    "items": [
+      [
+        "Airport Ride SFO",
+        1,
+        48.5
+      ],
+      [
+        "Booking Fee",
+        1,
+        2.5
+      ]
+    ],
+    "tax_rate": 0.05,
+    "condition": "tilted",
+    "angle_deg": -11.0,
+    "seed": 102
+  }
+}

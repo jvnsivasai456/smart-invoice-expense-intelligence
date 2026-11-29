@@ -1,0 +1,52 @@
+{
+  "receipt_id": "receipt_07",
+  "vendor": "CHIPOTLE GRILL",
+  "category": "food",
+  "invoice_number": "CH-4418",
+  "date": "2026-10-14",
+  "display_date": "2026-10-14",
+  "subtotal": 27.75,
+  "tax": 2.36,
+  "total": 30.11,
+  "items": [
+    {
+      "description": "Chicken Bowl",
+      "quantity": 2,
+      "unit_price": 11.4,
+      "line_total": 22.8
+    },
+    {
+      "description": "Chips & Guac",
+      "quantity": 1,
+      "unit_price": 4.95,
+      "line_total": 4.95
+    }
+  ],
+  "raw_text": "CHIPOTLE GRILL\nInvoice: CH-4418\nDate: 2026-10-14\n----------------------------------------\nITEM                     QTY      AMOUNT\nChicken Bowl              2      $22.80\nChips & Guac              1       $4.95\n----------------------------------------\nSUBTOTAL:                      $  27.75\nTAX:                           $   2.36\nTOTAL:                         $  30.11\nTHANK YOU FOR YOUR BUSINESS",
+  "condition": "tilted",
+  "angle_deg": 9.0,
+  "spec": {
+    "receipt_id": "receipt_07",
+    "vendor": "CHIPOTLE GRILL",
+    "category": "food",
+    "invoice_number": "CH-4418",
+    "iso_date": "2026-10-14",
+    "display_date": "2026-10-14",
+    "items": [
+      [
+        "Chicken Bowl",
+        2,
+        11.4
+      ],
+      [
+        "Chips & Guac",
+        1,
+        4.95
+      ]
+    ],
+    "tax_rate": 0.085,
+    "condition": "tilted",
+    "angle_deg": 9.0,
+    "seed": 107
+  }
+}

@@ -1,0 +1,52 @@
+{
+  "receipt_id": "receipt_20",
+  "vendor": "PANERA BREAD",
+  "category": "food",
+  "invoice_number": "PB-3905",
+  "date": "2026-11-09",
+  "display_date": "2026-11-09",
+  "subtotal": 28.65,
+  "tax": 2.29,
+  "total": 30.94,
+  "items": [
+    {
+      "description": "Turkey Sandwich",
+      "quantity": 2,
+      "unit_price": 10.95,
+      "line_total": 21.9
+    },
+    {
+      "description": "Tomato Soup",
+      "quantity": 1,
+      "unit_price": 6.75,
+      "line_total": 6.75
+    }
+  ],
+  "raw_text": "PANERA BREAD\nInvoice: PB-3905\nDate: 2026-11-09\n----------------------------------------\nITEM                     QTY      AMOUNT\nTurkey Sandwich           2      $21.90\nTomato Soup               1       $6.75\n----------------------------------------\nSUBTOTAL:                      $  28.65\nTAX:                           $   2.29\nTOTAL:                         $  30.94\nTHANK YOU FOR YOUR BUSINESS",
+  "condition": "perspective",
+  "angle_deg": -10.0,
+  "spec": {
+    "receipt_id": "receipt_20",
+    "vendor": "PANERA BREAD",
+    "category": "food",
+    "invoice_number": "PB-3905",
+    "iso_date": "2026-11-09",
+    "display_date": "2026-11-09",
+    "items": [
+      [
+        "Turkey Sandwich",
+        2,
+        10.95
+      ],
+      [
+        "Tomato Soup",
+        1,
+        6.75
+      ]
+    ],
+    "tax_rate": 0.08,
+    "condition": "perspective",
+    "angle_deg": -10.0,
+    "seed": 120
+  }
+}

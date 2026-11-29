@@ -1,0 +1,52 @@
+{
+  "receipt_id": "receipt_13",
+  "vendor": "AMAZON BUSINESS",
+  "category": "office",
+  "invoice_number": "AB-5519",
+  "date": "2026-10-25",
+  "display_date": "2026-10-25",
+  "subtotal": 64.9,
+  "tax": 5.19,
+  "total": 70.09,
+  "items": [
+    {
+      "description": "USB-C Hub",
+      "quantity": 1,
+      "unit_price": 34.95,
+      "line_total": 34.95
+    },
+    {
+      "description": "Wireless Mouse",
+      "quantity": 1,
+      "unit_price": 29.95,
+      "line_total": 29.95
+    }
+  ],
+  "raw_text": "AMAZON BUSINESS\nInvoice: AB-5519\nDate: 2026-10-25\n----------------------------------------\nITEM                     QTY      AMOUNT\nUSB-C Hub                 1      $34.95\nWireless Mouse            1      $29.95\n----------------------------------------\nSUBTOTAL:                      $  64.90\nTAX:                           $   5.19\nTOTAL:                         $  70.09\nTHANK YOU FOR YOUR BUSINESS",
+  "condition": "clean",
+  "angle_deg": 0.0,
+  "spec": {
+    "receipt_id": "receipt_13",
+    "vendor": "AMAZON BUSINESS",
+    "category": "office",
+    "invoice_number": "AB-5519",
+    "iso_date": "2026-10-25",
+    "display_date": "2026-10-25",
+    "items": [
+      [
+        "USB-C Hub",
+        1,
+        34.95
+      ],
+      [
+        "Wireless Mouse",
+        1,
+        29.95
+      ]
+    ],
+    "tax_rate": 0.08,
+    "condition": "clean",
+    "angle_deg": 0.0,
+    "seed": 113
+  }
+}

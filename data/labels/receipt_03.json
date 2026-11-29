@@ -1,0 +1,63 @@
+{
+  "receipt_id": "receipt_03",
+  "vendor": "STAPLES OFFICE",
+  "category": "office",
+  "invoice_number": "ST-3309",
+  "date": "2026-10-06",
+  "display_date": "2026-10-06",
+  "subtotal": 55.5,
+  "tax": 4.72,
+  "total": 60.22,
+  "items": [
+    {
+      "description": "Copy Paper Ream",
+      "quantity": 3,
+      "unit_price": 9.5,
+      "line_total": 28.5
+    },
+    {
+      "description": "Gel Pens 12pk",
+      "quantity": 2,
+      "unit_price": 11.25,
+      "line_total": 22.5
+    },
+    {
+      "description": "Binder Clips",
+      "quantity": 1,
+      "unit_price": 4.5,
+      "line_total": 4.5
+    }
+  ],
+  "raw_text": "STAPLES OFFICE\nInvoice: ST-3309\nDate: 2026-10-06\n----------------------------------------\nITEM                     QTY      AMOUNT\nCopy Paper Ream           3      $28.50\nGel Pens 12pk             2      $22.50\nBinder Clips              1       $4.50\n----------------------------------------\nSUBTOTAL:                      $  55.50\nTAX:                           $   4.72\nTOTAL:                         $  60.22\nTHANK YOU FOR YOUR BUSINESS",
+  "condition": "noisy_shadow",
+  "angle_deg": 0.0,
+  "spec": {
+    "receipt_id": "receipt_03",
+    "vendor": "STAPLES OFFICE",
+    "category": "office",
+    "invoice_number": "ST-3309",
+    "iso_date": "2026-10-06",
+    "display_date": "2026-10-06",
+    "items": [
+      [
+        "Copy Paper Ream",
+        3,
+        9.5
+      ],
+      [
+        "Gel Pens 12pk",
+        2,
+        11.25
+      ],
+      [
+        "Binder Clips",
+        1,
+        4.5
+      ]
+    ],
+    "tax_rate": 0.085,
+    "condition": "noisy_shadow",
+    "angle_deg": 0.0,
+    "seed": 103
+  }
+}

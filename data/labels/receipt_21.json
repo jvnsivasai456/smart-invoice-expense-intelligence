@@ -1,0 +1,52 @@
+{
+  "receipt_id": "receipt_21",
+  "vendor": "SHELL STATION",
+  "category": "travel",
+  "invoice_number": "SH-5520",
+  "date": "2026-11-11",
+  "display_date": "11/11/2026",
+  "subtotal": 57.8,
+  "tax": 3.47,
+  "total": 61.27,
+  "items": [
+    {
+      "description": "Unleaded Fuel 12gal",
+      "quantity": 1,
+      "unit_price": 46.8,
+      "line_total": 46.8
+    },
+    {
+      "description": "Car Wash",
+      "quantity": 1,
+      "unit_price": 11.0,
+      "line_total": 11.0
+    }
+  ],
+  "raw_text": "SHELL STATION\nInvoice: SH-5520\nDate: 11/11/2026\n----------------------------------------\nITEM                     QTY      AMOUNT\nUnleaded Fuel 12gal       1      $46.80\nCar Wash                  1      $11.00\n----------------------------------------\nSUBTOTAL:                      $  57.80\nTAX:                           $   3.47\nTOTAL:                         $  61.27\nTHANK YOU FOR YOUR BUSINESS",
+  "condition": "noisy_shadow",
+  "angle_deg": 0.0,
+  "spec": {
+    "receipt_id": "receipt_21",
+    "vendor": "SHELL STATION",
+    "category": "travel",
+    "invoice_number": "SH-5520",
+    "iso_date": "2026-11-11",
+    "display_date": "11/11/2026",
+    "items": [
+      [
+        "Unleaded Fuel 12gal",
+        1,
+        46.8
+      ],
+      [
+        "Car Wash",
+        1,
+        11.0
+      ]
+    ],
+    "tax_rate": 0.06,
+    "condition": "noisy_shadow",
+    "angle_deg": 0.0,
+    "seed": 121
+  }
+}

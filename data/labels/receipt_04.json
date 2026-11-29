@@ -1,0 +1,52 @@
+{
+  "receipt_id": "receipt_04",
+  "vendor": "PG&E ELECTRIC",
+  "category": "utilities",
+  "invoice_number": "PGE-8812",
+  "date": "2026-10-08",
+  "display_date": "Oct 08, 2026",
+  "subtotal": 147.0,
+  "tax": 8.82,
+  "total": 155.82,
+  "items": [
+    {
+      "description": "Monthly Electric Usage",
+      "quantity": 1,
+      "unit_price": 132.4,
+      "line_total": 132.4
+    },
+    {
+      "description": "Grid Service Fee",
+      "quantity": 1,
+      "unit_price": 14.6,
+      "line_total": 14.6
+    }
+  ],
+  "raw_text": "PG&E ELECTRIC\nInvoice: PGE-8812\nDate: Oct 08, 2026\n----------------------------------------\nITEM                     QTY      AMOUNT\nMonthly Electric Usage    1     $132.40\nGrid Service Fee          1      $14.60\n----------------------------------------\nSUBTOTAL:                      $ 147.00\nTAX:                           $   8.82\nTOTAL:                         $ 155.82\nTHANK YOU FOR YOUR BUSINESS",
+  "condition": "tilted",
+  "angle_deg": 12.5,
+  "spec": {
+    "receipt_id": "receipt_04",
+    "vendor": "PG&E ELECTRIC",
+    "category": "utilities",
+    "invoice_number": "PGE-8812",
+    "iso_date": "2026-10-08",
+    "display_date": "Oct 08, 2026",
+    "items": [
+      [
+        "Monthly Electric Usage",
+        1,
+        132.4
+      ],
+      [
+        "Grid Service Fee",
+        1,
+        14.6
+      ]
+    ],
+    "tax_rate": 0.06,
+    "condition": "tilted",
+    "angle_deg": 12.5,
+    "seed": 104
+  }
+}

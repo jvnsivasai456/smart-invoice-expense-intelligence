@@ -1,0 +1,52 @@
+{
+  "receipt_id": "receipt_14",
+  "vendor": "ADOBE SYSTEMS",
+  "category": "office",
+  "invoice_number": "AD-7102",
+  "date": "2026-10-27",
+  "display_date": "Oct 27, 2026",
+  "subtotal": 79.98,
+  "tax": 0.0,
+  "total": 79.98,
+  "items": [
+    {
+      "description": "Creative Cloud Plan",
+      "quantity": 1,
+      "unit_price": 59.99,
+      "line_total": 59.99
+    },
+    {
+      "description": "Stock Assets Addon",
+      "quantity": 1,
+      "unit_price": 19.99,
+      "line_total": 19.99
+    }
+  ],
+  "raw_text": "ADOBE SYSTEMS\nInvoice: AD-7102\nDate: Oct 27, 2026\n----------------------------------------\nITEM                     QTY      AMOUNT\nCreative Cloud Plan       1      $59.99\nStock Assets Addon        1      $19.99\n----------------------------------------\nSUBTOTAL:                      $  79.98\nTAX:                           $   0.00\nTOTAL:                         $  79.98\nTHANK YOU FOR YOUR BUSINESS",
+  "condition": "noisy_shadow",
+  "angle_deg": 0.0,
+  "spec": {
+    "receipt_id": "receipt_14",
+    "vendor": "ADOBE SYSTEMS",
+    "category": "office",
+    "invoice_number": "AD-7102",
+    "iso_date": "2026-10-27",
+    "display_date": "Oct 27, 2026",
+    "items": [
+      [
+        "Creative Cloud Plan",
+        1,
+        59.99
+      ],
+      [
+        "Stock Assets Addon",
+        1,
+        19.99
+      ]
+    ],
+    "tax_rate": 0.0,
+    "condition": "noisy_shadow",
+    "angle_deg": 0.0,
+    "seed": 114
+  }
+}
