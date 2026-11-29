@@ -64,6 +64,27 @@ OCR_DEFAULT_OEM: int = 3
 OCR_DEFAULT_PSM: int = 6
 OCR_BORDER_PADDING_PX: int = 0
 
+# NLP cleaning & extraction configuration
+NLP_STOPWORD_LANGUAGE: str = "english"
+NLP_VENDOR_SCAN_LINES: int = 6
+NLP_MIN_VENDOR_CHARS: int = 2
+NLP_TOTAL_TOLERANCE: float = 0.02
+NLP_FUZZY_MATCH_THRESHOLD: float = 0.80
+NLP_CURRENCY_SYMBOLS: dict[str, str] = {
+    "$": "USD",
+    "USD": "USD",
+    "€": "EUR",
+    "EUR": "EUR",
+    "£": "GBP",
+    "GBP": "GBP",
+    "₹": "INR",
+    "INR": "INR",
+    "¥": "JPY",
+    "JPY": "JPY",
+    "CAD": "CAD",
+    "AUD": "AUD",
+}
+
 
 def resolve_tesseract_cmd(explicit_cmd: str | Path | None = None) -> str | None:
     """Resolve the Tesseract OCR executable path portably across platforms.
