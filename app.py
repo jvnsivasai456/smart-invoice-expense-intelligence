@@ -12,6 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 import json
+import os
 from pathlib import Path
 import sys
 from typing import Any
@@ -78,9 +79,17 @@ class UploadedReceiptAnalysis:
 @st.cache_resource(show_spinner=False)
 def _ensure_nltk_resources() -> None:
     """Ensure required NLTK corpora are available on fresh cloud containers."""
-    NLTK_DATA_DIR.mkdir(parents=True, exist_ok=True)
-    if str(NLTK_DATA_DIR) not in nltk.data.path:
-        nltk.data.path.insert(0, str(NLTK_DATA_DIR))
+    download_dir = NLTK_DATA_DIR if os.access(NLTK_DATA_DIR.parent, os.W_OK) else (Path.home() / "nltk_data")
+    try:
+        download_dir.mkdir(parents=True, exist_ok=True)
+        if str(download_dir) not in nltk.data.path:
+            nltk.data.path.insert(0, str(download_dir))
+    except OSError:
+        download_dir = Path.home() / "nltk_data"
+        download_dir.mkdir(parents=True, exist_ok=True)
+        if str(download_dir) not in nltk.data.path:
+            nltk.data.path.insert(0, str(download_dir))
+
     required = {
         "tokenizers/punkt_tab": "punkt_tab",
         "corpora/wordnet": "wordnet",
@@ -98,7 +107,7 @@ def _ensure_nltk_resources() -> None:
                 continue
         if not found:
             try:
-                nltk.download(pkg, download_dir=str(NLTK_DATA_DIR), quiet=True)
+                nltk.download(pkg, download_dir=str(download_dir), quiet=True)
             except Exception as exc:
                 logger.warning("Failed to download NLTK package %r: %s", pkg, exc)
 
@@ -113,14 +122,15 @@ def seed_demo_database(db: DatabaseManager, labels_dir: Path = LABELS_DIR) -> in
             payload = json.loads(label_path.read_text(encoding="utf-8"))
         except Exception:
             continue
-        vendor = str(payload.get("vendor") or "").strip()
+        vendor_name = str(payload.get("vendor") or "").strip()
         inv_date = str(payload.get("date") or "").strip()
         total = payload.get("total")
-        if not vendor or not inv_date or total is None:
+        if not vendor_name or not inv_date or total is None:
             continue
-        category = str(payload.get("category") or "other").strip().lower()
-        vendor_id = db.get_or_create_vendor(vendor)
-        category_id = db.get_or_create_category(category)
+        category_name = str(payload.get("category") or "other").strip().lower()
+        vendor = db.get_or_create_vendor(vendor_name, category_hint=category_name)
+        category = db.get_or_create_category(category_name)
+        assert vendor.id is not None and category.id is not None
         items = [
             InvoiceItem(
                 description=str(it.get("description") or "Item"),
@@ -130,21 +140,21 @@ def seed_demo_database(db: DatabaseManager, labels_dir: Path = LABELS_DIR) -> in
             )
             for it in payload.get("items", [])
         ]
-        db.add_invoice(
+        db.create_invoice(
             Invoice(
-                vendor_id=vendor_id,
-                category_id=category_id,
+                vendor_id=vendor.id,
+                category_id=category.id,
                 invoice_date=inv_date,
                 invoice_number=payload.get("invoice_number"),
                 subtotal=payload.get("subtotal"),
-                tax=payload.get("tax"),
+                tax=float(payload.get("tax") or 0.0),
                 total=float(total),
                 currency=str(payload.get("currency") or DEFAULT_CURRENCY),
                 raw_text=str(payload.get("raw_text") or ""),
                 image_path=str(IMAGES_DIR / f"{label_path.stem}.png"),
                 ocr_confidence=92.0,
-            ),
-            items=items,
+                items=items,
+            )
         )
         inserted += 1
     return inserted
