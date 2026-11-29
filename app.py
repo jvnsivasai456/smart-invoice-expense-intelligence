@@ -11,11 +11,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
+import json
 from pathlib import Path
 import sys
 from typing import Any
 
 import cv2
+import nltk
 import numpy as np
 import pandas as pd
 import streamlit as st
@@ -44,7 +46,10 @@ from config import (
     DEFAULT_CATEGORIES,
     DEFAULT_CURRENCY,
     EDA_TOP_VENDORS_N,
+    IMAGES_DIR,
+    LABELS_DIR,
     ML_MODEL_PATH,
+    NLTK_DATA_DIR,
     ensure_directories,
     get_logger,
 )
@@ -68,6 +73,81 @@ class UploadedReceiptAnalysis:
     extracted: ExtractedInvoice
     predicted_category: str
     ml_prediction: PredictionResult | None = None
+
+
+@st.cache_resource(show_spinner=False)
+def _ensure_nltk_resources() -> None:
+    """Ensure required NLTK corpora are available on fresh cloud containers."""
+    NLTK_DATA_DIR.mkdir(parents=True, exist_ok=True)
+    if str(NLTK_DATA_DIR) not in nltk.data.path:
+        nltk.data.path.insert(0, str(NLTK_DATA_DIR))
+    required = {
+        "tokenizers/punkt_tab": "punkt_tab",
+        "corpora/wordnet": "wordnet",
+        "corpora/stopwords": "stopwords",
+        "taggers/averaged_perceptron_tagger_eng": "averaged_perceptron_tagger_eng",
+    }
+    for resource_path, pkg in required.items():
+        found = False
+        for candidate in (resource_path, f"{resource_path}.zip"):
+            try:
+                nltk.data.find(candidate)
+                found = True
+                break
+            except LookupError:
+                continue
+        if not found:
+            try:
+                nltk.download(pkg, download_dir=str(NLTK_DATA_DIR), quiet=True)
+            except Exception as exc:
+                logger.warning("Failed to download NLTK package %r: %s", pkg, exc)
+
+
+def seed_demo_database(db: DatabaseManager, labels_dir: Path = LABELS_DIR) -> int:
+    """Populate SQLite with the 22 built-in ground-truth sample receipts."""
+    if not labels_dir.is_dir():
+        return 0
+    inserted = 0
+    for label_path in sorted(labels_dir.glob("*.json")):
+        try:
+            payload = json.loads(label_path.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        vendor = str(payload.get("vendor") or "").strip()
+        inv_date = str(payload.get("date") or "").strip()
+        total = payload.get("total")
+        if not vendor or not inv_date or total is None:
+            continue
+        category = str(payload.get("category") or "other").strip().lower()
+        vendor_id = db.get_or_create_vendor(vendor)
+        category_id = db.get_or_create_category(category)
+        items = [
+            InvoiceItem(
+                description=str(it.get("description") or "Item"),
+                quantity=float(it.get("quantity") or 1.0),
+                unit_price=float(it.get("unit_price") or 0.0),
+                line_total=float(it.get("line_total") or 0.0),
+            )
+            for it in payload.get("items", [])
+        ]
+        db.add_invoice(
+            Invoice(
+                vendor_id=vendor_id,
+                category_id=category_id,
+                invoice_date=inv_date,
+                invoice_number=payload.get("invoice_number"),
+                subtotal=payload.get("subtotal"),
+                tax=payload.get("tax"),
+                total=float(total),
+                currency=str(payload.get("currency") or DEFAULT_CURRENCY),
+                raw_text=str(payload.get("raw_text") or ""),
+                image_path=str(IMAGES_DIR / f"{label_path.stem}.png"),
+                ocr_confidence=92.0,
+            ),
+            items=items,
+        )
+        inserted += 1
+    return inserted
 
 
 def get_db_manager(db_path: Path | str = DB_PATH) -> DatabaseManager:
@@ -264,6 +344,33 @@ def _render_upload_tab(db: DatabaseManager, trie: VendorTrie) -> None:
         )
     with col_opt2:
         stage = st.selectbox("OCR Preprocessing Stage", ["deskewed", "thresholded"], index=0)
+
+    sample_paths = sorted(IMAGES_DIR.glob("*.png")) if IMAGES_DIR.is_dir() else []
+    if sample_paths:
+        s_col1, s_col2 = st.columns([3, 1])
+        with s_col1:
+            selected_sample = st.selectbox(
+                "Or try a built-in sample receipt (runs live OpenCV + Tesseract OCR)",
+                options=sample_paths,
+                format_func=lambda p: p.name,
+            )
+        with s_col2:
+            st.write("")
+            st.write("")
+            run_sample = st.button("Analyze Sample", use_container_width=True)
+        if run_sample and selected_sample is not None:
+            sample_token = f"sample:{selected_sample.name}:{stage}"
+            try:
+                analysis = analyze_uploaded_bytes(
+                    selected_sample.read_bytes(),
+                    filename=selected_sample.name,
+                    preprocess_stage=stage,
+                )
+                st.session_state["last_analysis"] = analysis
+                st.session_state["last_file_token"] = sample_token
+            except Exception as exc:
+                st.error(f"Failed to process sample receipt: {exc}")
+                return
 
     if uploaded is not None:
         file_token = f"{uploaded.name}:{uploaded.size}:{stage}"
@@ -506,6 +613,44 @@ def _render_chatbot_tab(db: DatabaseManager) -> None:
             st.markdown(msg["content"])
 
 
+def _render_sidebar(db: DatabaseManager, snapshot: dict[str, Any]) -> None:
+    """Render sidebar KPIs, demo dataset controls, and architecture summary."""
+    with st.sidebar:
+        st.header("System Controls")
+        df: pd.DataFrame = snapshot["df"]
+        anomaly_report: AnomalyReport = snapshot["anomaly_report"]
+
+        total_spend = float(df["total"].sum()) if not df.empty else 0.0
+        st.metric("Stored Invoices", len(df))
+        st.metric("Total Spend", f"${total_spend:,.2f}")
+        st.metric("Flagged Anomalies", anomaly_report.total_anomalies)
+
+        st.divider()
+        st.subheader("Demo Data")
+        if st.button("Load 22 Demo Receipts", use_container_width=True):
+            if DB_PATH.exists():
+                DB_PATH.unlink()
+            fresh_db = get_db_manager(DB_PATH)
+            count = seed_demo_database(fresh_db)
+            st.session_state["demo_cleared"] = False
+            st.success(f"Loaded {count} sample receipts.")
+            st.rerun()
+
+        if st.button("Clear Database", use_container_width=True):
+            if DB_PATH.exists():
+                DB_PATH.unlink()
+            get_db_manager(DB_PATH)
+            st.session_state["demo_cleared"] = True
+            st.info("Database cleared.")
+            st.rerun()
+
+        st.divider()
+        st.caption(
+            "Pipeline: OpenCV -> Tesseract OCR -> NLTK Extraction -> "
+            "TF-IDF/LogReg -> SciPy Anomalies -> SQLite"
+        )
+
+
 def main() -> None:
     """Run the Streamlit Smart Invoice & Expense Intelligence dashboard."""
     st.set_page_config(
@@ -513,11 +658,17 @@ def main() -> None:
         page_icon="🧾",
         layout="wide",
     )
+    _ensure_nltk_resources()
+
     st.title("Smart Invoice & Expense Intelligence System")
     st.caption("OpenCV + Tesseract OCR + NLTK + TF-IDF/LogReg + SciPy + SQLite")
 
     db = get_db_manager(DB_PATH)
+    if not db.get_invoices_with_details() and not st.session_state.get("demo_cleared", False):
+        seed_demo_database(db)
+
     snapshot = load_dashboard_snapshot(db)
+    _render_sidebar(db, snapshot)
 
     tab1, tab2, tab3, tab4 = st.tabs([
         "Receipt Upload & Extract",
