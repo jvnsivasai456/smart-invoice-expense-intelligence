@@ -87,11 +87,14 @@ def test_extract_empty_and_invalid_inputs() -> None:
 def test_extract_date_formats_and_invalid_dates() -> None:
     """Verify normalization across ISO, US/EU numeric, and month-name date formats."""
     assert extract_invoice_date("Date: 2026-10-02") == "2026-10-02"
+    assert extract_invoice_date("Date: 2026-10-01T14:22:00") == "2026-10-01"
     assert extract_invoice_date("Date: 10/04/2026") == "2026-10-04"
     assert extract_invoice_date("Issued: 21/10/2026") == "2026-10-21"
     assert extract_invoice_date("Date: Oct 08, 2026") == "2026-10-08"
+    assert extract_invoice_date("Date: Oct 8th, 2026") == "2026-10-08"
     assert extract_invoice_date("Date: 08-Nov-2026") == "2026-11-08"
     assert extract_invoice_date("October 9, 2026") == "2026-10-09"
+    assert extract_invoice_date("Tel: 01-02-03") is None
     assert extract_invoice_date("Date: 2026-02-30") is None
     assert extract_invoice_date("Date: 99/99/2026") is None
 
@@ -105,6 +108,8 @@ def test_extract_currency_invoice_number_and_totals_edge_cases() -> None:
 
     assert extract_invoice_number("invoice: PB-3905") == "PB-3905"
     assert extract_invoice_number("Receipt # 99812") == "99812"
+    assert extract_invoice_number("Invoice #7") == "7"
+    assert extract_invoice_number("Invoice 2026-10-01") is None
     assert extract_invoice_number("Invoice: Unknown") is None
 
     # Subtotal must not be captured as total; zero tax preserved; Total Items ignored
@@ -119,6 +124,14 @@ def test_extract_currency_invoice_number_and_totals_edge_cases() -> None:
     assert tax == pytest.approx(0.0)
     assert total == pytest.approx(79.98)
 
+    # Tax rate percentage must not be mistaken for the tax amount
+    sub_r, tax_r, total_r = extract_totals(
+        "SUBTOTAL: $50.00\nSales Tax 8.25%: $4.13\nTotal Savings: $5.00\nTOTAL: $54.13"
+    )
+    assert sub_r == pytest.approx(50.00)
+    assert tax_r == pytest.approx(4.13)
+    assert total_r == pytest.approx(54.13)
+
     # Infer total from subtotal + tax if explicit total line is absent
     sub2, tax2, total2 = extract_totals("SUBTOTAL: $20.00\nTAX: $1.60")
     assert (sub2, tax2, total2) == (20.0, 1.6, 21.6)
@@ -132,17 +145,22 @@ def test_extract_line_items_variants_and_vendor_selection() -> None:
         "Invoice: PGE-8812",
         "Date: Oct 08, 2026",
         "ITEM QTY AMOUNT",
-        "Widget Pro 3 x $5.00 $15.00",
+        "Total Items: 5",
+        "Widget Pro 3 x $5.00 = $15.00",
+        "2x Espresso $7.00",
+        "Total Cereal 1 $4.99",
         "Monthly Electric Usage 1 $132.40",
         "Service Fee $14.60",
-        "SUBTOTAL: $162.00",
+        "SUBTOTAL: $173.99",
     ]
     assert extract_vendor(lines) == "PG&E ELECTRIC"
     items = extract_line_items(lines)
-    assert len(items) == 3
+    assert len(items) == 5
     assert items[0].quantity == 3.0 and items[0].unit_price == 5.0 and items[0].line_total == 15.0
-    assert items[1].description == "Monthly Electric Usage" and items[1].line_total == 132.40
-    assert items[2].description == "Service Fee" and items[2].quantity == 1.0
+    assert items[1].description == "Espresso" and items[1].quantity == 2.0 and items[1].line_total == 7.0
+    assert items[2].description == "Total Cereal" and items[2].line_total == 4.99
+    assert items[3].description == "Monthly Electric Usage" and items[3].line_total == 132.40
+    assert items[4].description == "Service Fee" and items[4].quantity == 1.0
 
     chunks = extract_noun_chunks([("PG&E", "NNP"), ("ELECTRIC", "NNP"), ("total", "NN")])
     assert "PG&E ELECTRIC" in chunks
@@ -172,6 +190,21 @@ def test_evaluate_on_ground_truth_text_all_labels(tmp_path: Path) -> None:
 
     bad_json = empty_dir / "bad.json"
     bad_json.write_text(json.dumps({"vendor": "ONLY_VENDOR"}), encoding="utf-8")
+    with pytest.raises(ExtractionError):
+        evaluate_on_ground_truth_text(empty_dir)
+
+    bad_json.write_text(
+        json.dumps(
+            {
+                "vendor": "ACME",
+                "date": "2026-10-01",
+                "total": 10.0,
+                "items": [{"description": "Missing qty"}],
+                "raw_text": "ACME",
+            }
+        ),
+        encoding="utf-8",
+    )
     with pytest.raises(ExtractionError):
         evaluate_on_ground_truth_text(empty_dir)
 

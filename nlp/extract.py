@@ -53,60 +53,68 @@ _SUPPORTED_IMAGE_SUFFIXES: frozenset[str] = frozenset(
 )
 
 _METADATA_LINE_RE = re.compile(
-    r"(?i)^(?:invoice|inv|receipt|order|ref|date|dated|time|tel|phone|fax|www\.|https?://|"
-    r"sub[\s\-]?total|sales\s+tax|tax|vat|gst|grand\s+total|total|amount|balance|change|"
-    r"cash|card|payment|thank\s+you)\b"
+    r"(?i)^(?:invoice|inv|receipt|sales\s+receipt|tax\s+invoice|customer\s+copy|merchant\s+copy|"
+    r"order|ref|date|dated|time|tel|phone|fax|www\.|https?://|"
+    r"sub[\s\-]?total|sales\s+tax|tax|vat|gst|grand\s+total|"
+    r"total(?:\s+due)?(?=\s*(?:[:$€£₹¥]|items?\b|qty\b|quantity\b|count\b|weight\b|savings\b|discount\b|\d+\.\d{2}|$))|"
+    r"amount|balance|change|cash|card|payment|thank\s+you)\b"
 )
 _TABLE_HEADER_RE = re.compile(
     r"(?i)^(?:item|\[?\(?[1i]tem|desc(?:ription)?)\b.*\b(?:qty|quantity|amount|price|total)\b"
 )
+_AMOUNT_PATTERN = r"(?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2}"
 _SUMMARY_START_RE = re.compile(
-    r"(?i)^(?:sub[\s\-]?total|sales\s+tax|tax|vat|gst|grand\s+total|total(?:\s+due)?|"
-    r"amount\s+due|balance\s+due|thank\s+you)\b"
+    rf"(?i)^(?:sub[\s\-]?total|sales\s+tax|tax|vat|gst|grand\s+total|"
+    rf"total(?:\s+due)?(?=\s*(?:[:$€£₹¥]|{_AMOUNT_PATTERN}|$))|"
+    rf"amount\s+due|balance\s+due|thank\s+you)\b"
 )
 _INVOICE_NUM_RE = re.compile(
-    r"(?i)\b(?:invoice|inv|receipt|order|ref)(?:\s*(?:no\.?|num(?:ber)?|#))?\s*[:#-]?\s*"
-    r"([A-Z0-9][A-Z0-9\-_/]{1,24})\b"
+    r"(?i)\b(?:invoice|inv|receipt|order|ref)(?P<sep>(?:\s*(?:no\.?|num(?:ber)?|#))?\s*[:#-]?\s*)"
+    r"(?P<num>[A-Z0-9](?:[A-Z0-9\-_/]{0,24}[A-Z0-9])?)\b"
 )
 _DATE_LINE_HINT_RE = re.compile(r"(?i)\b(?:date|dated|issued|txn|invoice\s+date)\b")
-_ISO_DATE_RE = re.compile(r"\b(\d{4}[-/]\d{1,2}[-/]\d{1,2})\b")
+_NON_DATE_LINE_RE = re.compile(r"(?i)^(?:tel|phone|fax|invoice|inv|receipt|order|ref)\b")
+_ISO_DATE_RE = re.compile(r"\b(\d{4}[-/]\d{1,2}[-/]\d{1,2})(?!\d)")
 _SLASH_DATE_RE = re.compile(r"\b(\d{1,2}[/-]\d{1,2}[/-]\d{2,4})\b")
 _MONTH_NAME_DATE_RE = re.compile(
     r"\b((?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|"
     r"Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|"
-    r"Dec(?:ember)?)\s+\d{1,2},?\s+\d{2,4})\b",
+    r"Dec(?:ember)?)\s+\d{1,2}(?:st|nd|rd|th)?,?\s+\d{2,4})\b",
     re.IGNORECASE,
 )
 _DAY_MONTH_NAME_DATE_RE = re.compile(
-    r"\b(\d{1,2}[\s-](?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|"
+    r"\b(\d{1,2}(?:st|nd|rd|th)?[\s-]+(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|"
     r"Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|"
     r"Dec(?:ember)?)[\s,-]+\d{2,4})\b",
     re.IGNORECASE,
 )
 
+_MONEY_TOKEN_RE = re.compile(
+    rf"(?<![\d.])([$€£₹¥]?\s*{_AMOUNT_PATTERN}|[$€£₹¥]\s*(?:\d{{1,3}}(?:,\d{{3}})+|\d+))(?!\s*%)"
+)
 _SUBTOTAL_LINE_RE = re.compile(
-    r"(?i)\bsub[\s\-]?total\b[^0-9\n]*([$€£₹¥]?\s*\d{1,3}(?:,\d{3})*\.\d{2}|[$€£₹¥]?\s*\d+\.\d{2})"
+    rf"(?i)\bsub[\s\-]?total\b[^0-9\n]*([$€£₹¥]?\s*{_AMOUNT_PATTERN}|[$€£₹¥]\s*(?:\d{{1,3}}(?:,\d{{3}})+|\d+))(?!\s*%)"
 )
-_TAX_LINE_RE = re.compile(
-    r"(?i)\b(?:sales\s+)?(?:tax|vat|gst)\b(?:\s*\([^)]*\))?[^0-9\n]*"
-    r"([$€£₹¥]?\s*\d{1,3}(?:,\d{3})*\.\d{2}|[$€£₹¥]?\s*\d+\.\d{2})"
-)
-_TOTAL_LINE_RE = re.compile(
-    r"(?i)\b(?:grand\s+total|total\s+due|amount\s+due|balance\s+due|total)\b[^0-9\n]*"
-    r"([$€£₹¥]?\s*\d{1,3}(?:,\d{3})*\.\d{2}|[$€£₹¥]?\s*\d+\.\d{2})"
+_TAX_KEYWORD_RE = re.compile(r"(?i)\b(?:sales\s+)?(?:tax|vat|gst)\b")
+_TOTAL_KEYWORD_RE = re.compile(
+    r"(?i)\b(?:grand\s+total|total\s+due|amount\s+due|balance\s+due|"
+    r"total(?!\s+(?:savings|discount|items?|qty|quantity|count|tax)\b))\b"
 )
 
 _ITEM_QTY_UNIT_TOTAL_RE = re.compile(
-    r"^(?P<desc>.+?)\s+(?P<qty>\d+(?:\.\d+)?)\s*[xX@]\s*[$€£₹¥]?\s*(?P<unit>\d+(?:,\d{3})*\.\d{2})\s+"
-    r"[$€£₹¥]?\s*(?P<total>\d+(?:,\d{3})*\.\d{2})$"
+    rf"^(?P<desc>.+?)\s+(?P<qty>\d+(?:\.\d+)?)\s*[xX@]\s*[$€£₹¥]?\s*(?P<unit>{_AMOUNT_PATTERN})\s*(?:=\s*)?"
+    rf"[$€£₹¥]?\s*(?P<total>{_AMOUNT_PATTERN})$"
 )
 _ITEM_QTY_TOTAL_RE = re.compile(
-    r"^(?P<desc>.+?)\s+(?P<qty>\d+(?:\.\d+)?)\s+[$€£₹¥]?\s*(?P<total>\d+(?:,\d{3})*\.\d{2})$"
+    rf"^(?P<desc>.+?)\s+(?P<qty>\d+(?:\.\d+)?)\s+[$€£₹¥]?\s*(?P<total>{_AMOUNT_PATTERN})$"
+)
+_ITEM_LEAD_QTY_TOTAL_RE = re.compile(
+    rf"^(?P<qty>\d+(?:\.\d+)?)\s*[xX@]\s+(?P<desc>.+?)\s+[$€£₹¥]?\s*(?P<total>{_AMOUNT_PATTERN})$"
 )
 _ITEM_NO_QTY_TOTAL_RE = re.compile(
-    r"^(?P<desc>.+?)\s+[$€£₹¥]\s*(?P<total>\d+(?:,\d{3})*\.\d{2})$"
+    rf"^(?P<desc>.+?)\s+[$€£₹¥]\s*(?P<total>{_AMOUNT_PATTERN})$"
 )
-_MONEY_ONLY_RE = re.compile(r"[$€£₹¥]?\s*\d+(?:,\d{3})*\.\d{2}")
+_MONEY_ONLY_RE = re.compile(rf"[$€£₹¥]?\s*{_AMOUNT_PATTERN}")
 
 _CHUNK_GRAMMAR: str = r"""
     VENDOR_NP: {<NNP|NNPS>+(?:<CC><NNP|NNPS>+)?}
@@ -412,6 +420,7 @@ def extract_vendor(
 def _parse_date_candidate(candidate: str) -> str | None:
     """Parse a matched date substring into a validated ISO ``YYYY-MM-DD`` string."""
     cleaned = re.sub(r"\s+", " ", candidate.strip()).replace(",", "")
+    cleaned = re.sub(r"(\d{1,2})(?:st|nd|rd|th)\b", r"\1", cleaned, flags=re.IGNORECASE)
 
     # 1. Explicit ISO YYYY-MM-DD / YYYY/MM/DD
     iso_m = re.fullmatch(r"(\d{4})[-/](\d{1,2})[-/](\d{1,2})", cleaned)
@@ -455,7 +464,8 @@ def extract_invoice_date(text: str) -> str | None:
     """Extract and normalize an invoice date to ISO ``YYYY-MM-DD`` format.
 
     Prioritizes lines containing date keywords (``Date:``, ``Dated:``, ``Issued:``)
-    before scanning remaining lines.
+    before scanning remaining lines, and ignores phone/fax/reference lines that
+    lack explicit date keywords.
 
     Args:
         text: Cleaned or raw receipt text.
@@ -476,6 +486,9 @@ def extract_invoice_date(text: str) -> str | None:
     )
     patterns = (_ISO_DATE_RE, _MONTH_NAME_DATE_RE, _DAY_MONTH_NAME_DATE_RE, _SLASH_DATE_RE)
     for line in prioritized:
+        has_hint = bool(_DATE_LINE_HINT_RE.search(line))
+        if not has_hint and _NON_DATE_LINE_RE.match(line):
+            continue
         for pattern in patterns:
             for match in pattern.finditer(line):
                 parsed = _parse_date_candidate(match.group(1))
@@ -502,10 +515,27 @@ def extract_invoice_number(text: str) -> str | None:
     for line in split_lines(text, drop_empty=True):
         match = _INVOICE_NUM_RE.search(line)
         if match:
-            candidate = match.group(1).strip(".,;:")
-            if any(ch.isdigit() for ch in candidate):
-                return candidate
+            sep = match.group("sep")
+            candidate = match.group("num").strip(".,;:")
+            if not any(ch.isdigit() for ch in candidate):
+                continue
+            has_explicit_marker = any(ch in sep for ch in (":", "#", "-")) or bool(
+                re.search(r"(?i)\b(?:no|num|number)\b", sep)
+            )
+            if not has_explicit_marker and (
+                _ISO_DATE_RE.fullmatch(candidate) or _SLASH_DATE_RE.fullmatch(candidate)
+            ):
+                continue
+            return candidate
     return None
+
+
+def _extract_last_money_after(line: str, start_pos: int) -> float | None:
+    """Return the last non-percentage monetary amount found after ``start_pos``."""
+    matches = list(_MONEY_TOKEN_RE.finditer(line, pos=start_pos))
+    if not matches:
+        return None
+    return _parse_money(matches[-1].group(1))
 
 
 def extract_totals(text: str) -> tuple[float | None, float | None, float | None]:
@@ -538,15 +568,19 @@ def extract_totals(text: str) -> tuple[float | None, float | None, float | None]
                 continue
 
         if tax is None:
-            tax_m = _TAX_LINE_RE.search(line)
-            if tax_m:
-                tax = _parse_money(tax_m.group(1))
+            tax_kw = _TAX_KEYWORD_RE.search(line)
+            if tax_kw:
+                parsed_tax = _extract_last_money_after(line, tax_kw.end())
+                if parsed_tax is not None:
+                    tax = parsed_tax
                 continue
 
         if total is None and not re.search(r"(?i)\bsub[\s\-]?total\b", line):
-            tot_m = _TOTAL_LINE_RE.search(line)
-            if tot_m:
-                total = _parse_money(tot_m.group(1))
+            tot_kw = _TOTAL_KEYWORD_RE.search(line)
+            if tot_kw:
+                parsed_total = _extract_last_money_after(line, tot_kw.end())
+                if parsed_total is not None:
+                    total = parsed_total
 
     if total is None and subtotal is not None and tax is not None:
         total = round(subtotal + tax, 2)
@@ -625,17 +659,23 @@ def extract_line_items(lines: Sequence[str]) -> list[ExtractedLineItem]:
             unit_price = _parse_money(m_full.group("unit"))
             line_total = _parse_money(m_full.group("total"))
         else:
-            m_qty = _ITEM_QTY_TOTAL_RE.match(line)
-            if m_qty:
-                desc = m_qty.group("desc")
-                qty = float(m_qty.group("qty"))
-                line_total = _parse_money(m_qty.group("total"))
+            m_lead = _ITEM_LEAD_QTY_TOTAL_RE.match(line)
+            if m_lead:
+                desc = m_lead.group("desc")
+                qty = float(m_lead.group("qty"))
+                line_total = _parse_money(m_lead.group("total"))
             else:
-                m_no_qty = _ITEM_NO_QTY_TOTAL_RE.match(line)
-                if m_no_qty:
-                    desc = m_no_qty.group("desc")
-                    qty = 1.0
-                    line_total = _parse_money(m_no_qty.group("total"))
+                m_qty = _ITEM_QTY_TOTAL_RE.match(line)
+                if m_qty:
+                    desc = m_qty.group("desc")
+                    qty = float(m_qty.group("qty"))
+                    line_total = _parse_money(m_qty.group("total"))
+                else:
+                    m_no_qty = _ITEM_NO_QTY_TOTAL_RE.match(line)
+                    if m_no_qty:
+                        desc = m_no_qty.group("desc")
+                        qty = 1.0
+                        line_total = _parse_money(m_no_qty.group("total"))
 
         if desc is None or line_total is None or qty <= 0:
             continue
@@ -721,6 +761,14 @@ def _load_label_json(label_path: Path) -> dict[str, Any]:
     if not isinstance(payload, dict) or any(key not in payload for key in required_keys):
         raise ExtractionError(
             f"Label JSON '{label_path}' missing required keys {required_keys}."
+        )
+    if not isinstance(payload["items"], list) or not all(
+        isinstance(item, dict)
+        and {"description", "quantity", "line_total"}.issubset(item.keys())
+        for item in payload["items"]
+    ):
+        raise ExtractionError(
+            f"Label JSON '{label_path}' has malformed 'items' entries."
         )
     return payload
 

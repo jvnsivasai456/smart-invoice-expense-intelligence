@@ -28,16 +28,25 @@ from config import NLP_STOPWORD_LANGUAGE, get_logger
 logger = get_logger(__name__)
 
 _RULE_LINE_RE = re.compile(r"^[\s\-_=*~•·.|:;/\\]{3,}$")
-_LEADING_NOISE_RE = re.compile(r"^(?:[|\\/_:;~•·.`]+(?:\s+|$)|[|\\/_~•·`]{2,})")
+_LEADING_NOISE_RE = re.compile(
+    r"^(?:[|\\/_:;~•·.`{}]+(?:\s+|$)|[|\\/_~•·`{}]{2,}|[-,;]\s+(?=[A-Za-z]))"
+)
 _LEADING_SINGLE_DOT_RE = re.compile(r"^\.\s+")
-_TRAILING_NOISE_RE = re.compile(r"(?:\s+|^)[|\\/_~•·`]+$")
+_TRAILING_NOISE_RE = re.compile(
+    r"(?:\s+[|\\/_~•·`:;,.\}\]\)]+$|(?:^|\s+)[|\\/_~•·`\{\}]+$)"
+)
 _MULTI_SPACE_RE = re.compile(r"[ \t]+")
 _CURRENCY_SPACE_RE = re.compile(r"([$€£₹¥])\s+(\d)")
 _DECIMAL_SPACE_RE = re.compile(r"(\d)\s*\.\s*(\d{2})\b")
 _COMMA_DECIMAL_SPACE_RE = re.compile(r"(\d),\s+(\d{2})\b")
-_CURRENCY_OCR_DIGIT_RE = re.compile(r"([$€£₹¥])\s*([0-9OoIl]+(?:[.,][0-9OoIl]{1,2})?)")
-_FALLBACK_TOKEN_RE = re.compile(r"[$€£₹¥]?\d+(?:[.,]\d+)*|[A-Za-z0-9]+(?:['&-][A-Za-z0-9]+)*|[^\w\s]")
+_CURRENCY_OCR_DIGIT_RE = re.compile(
+    r"([$€£₹¥])\s*([0-9OoIl]+(?:[.,][0-9OoIl]{1,2})?)(?![A-Za-z])"
+)
+_FALLBACK_TOKEN_RE = re.compile(
+    r"\d+(?:[.,]\d+)*|[A-Za-z0-9]+(?:['&-][A-Za-z0-9]+)*|[^\w\s]"
+)
 _PUNCTUATION_SET: frozenset[str] = frozenset(string.punctuation)
+_WARNED_FALLBACKS: set[str] = set()
 
 _BASIC_ENGLISH_STOPWORDS: frozenset[str] = frozenset(
     {
@@ -79,6 +88,18 @@ def _validate_str(value: Any, name: str) -> str:
     if not isinstance(value, str):
         raise ValueError(f"{name} must be a str, got {type(value).__name__}.")
     return value
+
+
+def _log_fallback_warning(resource: str, fallback_desc: str, exc: Exception) -> None:
+    """Log a concise single-line fallback warning once per missing NLTK resource."""
+    if resource in _WARNED_FALLBACKS:
+        return
+    _WARNED_FALLBACKS.add(resource)
+    first_line = next(
+        (ln.strip() for ln in str(exc).splitlines() if ln.strip() and set(ln.strip()) != {"*"}),
+        type(exc).__name__,
+    )
+    logger.warning("NLTK %s unavailable (%s); using %s.", resource, first_line, fallback_desc)
 
 
 def _normalize_unicode_chars(text: str) -> str:
@@ -316,7 +337,7 @@ def tokenize_text(
     except (LookupError, PermissionError, OSError) as exc:
         if not fallback:
             raise NLPResourceError(f"NLTK word_tokenize resource unavailable: {exc}") from exc
-        logger.warning("NLTK word_tokenize unavailable (%s); using regex fallback.", exc)
+        _log_fallback_warning("word_tokenize", "regex fallback", exc)
         tokens = _FALLBACK_TOKEN_RE.findall(cleaned)
 
     if lowercase:
@@ -358,7 +379,7 @@ def pos_tag_tokens(
     except (LookupError, PermissionError, OSError) as exc:
         if not fallback:
             raise NLPResourceError(f"NLTK pos_tag resource unavailable: {exc}") from exc
-        logger.warning("NLTK pos_tag unavailable (%s); using heuristic fallback.", exc)
+        _log_fallback_warning("pos_tag", "heuristic fallback", exc)
         tagged: list[tuple[str, str]] = []
         for tok in token_list:
             if re.fullmatch(r"\d+(?:[.,]\d+)?", tok):
@@ -411,7 +432,7 @@ def remove_stopwords(
     except (LookupError, PermissionError, OSError) as exc:
         if not fallback:
             raise NLPResourceError(f"NLTK stopwords corpus unavailable: {exc}") from exc
-        logger.warning("NLTK stopwords unavailable (%s); using basic stopword fallback.", exc)
+        _log_fallback_warning("stopwords", "basic stopword fallback", exc)
         stop_set = set(_BASIC_ENGLISH_STOPWORDS)
 
     stop_set -= keep_lower
@@ -467,7 +488,7 @@ def lemmatize_tokens(
         except (LookupError, PermissionError, OSError) as exc:
             if not fallback:
                 raise NLPResourceError(f"NLTK WordNet corpus unavailable: {exc}") from exc
-            logger.warning("NLTK WordNet unavailable (%s); returning lowercased tokens.", exc)
+            _log_fallback_warning("WordNet", "lowercased tokens", exc)
             return [t.lower() for t in token_list]
     return results
 

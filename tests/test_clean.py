@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 import nlp.clean as clean_mod
@@ -52,6 +54,15 @@ def test_strip_noise_characters_and_clean_ocr_line() -> None:
     assert strip_noise_characters("   :   ") == ""
     assert strip_noise_characters("PG&E ELECTRIC") == "PG&E ELECTRIC"
     assert strip_noise_characters("AT&T WIRELESS") == "AT&T WIRELESS"
+    assert strip_noise_characters("- STARBUCKS COFFEE") == "STARBUCKS COFFEE"
+    assert strip_noise_characters(", Sourdough Loaf a $5.49") == "Sourdough Loaf a $5.49"
+    assert strip_noise_characters("COMCAST INTERNET :") == "COMCAST INTERNET"
+    assert strip_noise_characters("AT&T WIRELESS ;") == "AT&T WIRELESS"
+    assert strip_noise_characters("PANERA BREAD }") == "PANERA BREAD"
+    assert strip_noise_characters("Organic Appics 2 $9.00 . |") == "Organic Appics 2 $9.00"
+    assert strip_noise_characters("Acme Inc.") == "Acme Inc."
+    assert strip_noise_characters("Widget (2pk)") == "Widget (2pk)"
+    assert strip_noise_characters("- $5.00") == "- $5.00"
 
     assert clean_ocr_line("| SUBTOTAL:   $  101.99  ") == "SUBTOTAL: $101.99"
     assert clean_ocr_line("====") == ""
@@ -63,6 +74,7 @@ def test_clean_currency_token_and_clean_ocr_text() -> None:
     assert clean_currency_token("SUBTOTAL: $  14.25") == "SUBTOTAL: $14.25"
     assert clean_currency_token("Item 10 . 50") == "Item 10.50"
     assert clean_currency_token("Total $1O.50 Order") == "Total $10.50 Order"
+    assert clean_currency_token("Apples $5lbs $5INR") == "Apples $5lbs $5INR"
 
     raw_receipt = (
         ":\n"
@@ -119,7 +131,7 @@ def test_nltk_fallback_and_strict_resource_error(monkeypatch: pytest.MonkeyPatch
         "word_tokenize",
         lambda _t: (_ for _ in ()).throw(PermissionError("blocked")),
     )
-    assert tokenize_text("Coffee $5.25", fallback=True) == ["Coffee", "$5.25"]
+    assert tokenize_text("Coffee $5.25", fallback=True) == ["Coffee", "$", "5.25"]
     with pytest.raises(NLPResourceError):
         tokenize_text("Coffee $5.25", fallback=False)
 
@@ -134,9 +146,9 @@ def test_nltk_fallback_and_strict_resource_error(monkeypatch: pytest.MonkeyPatch
         pos_tag_tokens(["Starbucks"], fallback=False)
 
     monkeypatch.setattr(
-        clean_mod.nltk_stopwords,
-        "words",
-        lambda _lang: (_ for _ in ()).throw(LookupError("missing stopwords")),
+        clean_mod,
+        "nltk_stopwords",
+        SimpleNamespace(words=lambda _lang: (_ for _ in ()).throw(LookupError("missing stopwords"))),
     )
     assert remove_stopwords(["the", "latte"], fallback=True) == ["latte"]
     with pytest.raises(NLPResourceError):
