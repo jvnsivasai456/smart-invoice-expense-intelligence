@@ -86,8 +86,10 @@ _COLUMN_ALIASES: dict[str, str] = {
     "amount": "total",
 }
 
-_CURRENCY_TOKEN_RE = re.compile(r"[$€£₹¥,]|\b(?:USD|EUR|GBP|INR|JPY|CAD|AUD)\b", re.IGNORECASE)
+_CURRENCY_TOKEN_RE = re.compile(r"[$€£₹¥]|\b(?:USD|EUR|GBP|INR|JPY|CAD|AUD)\b", re.IGNORECASE)
 _MULTISPACE_RE = re.compile(r"\s+")
+_US_THOUSANDS_RE = re.compile(r"^\d{1,3}(?:,\d{3})+(?:\.\d+)?$")
+_EU_DECIMAL_THOUSANDS_RE = re.compile(r"^(?:\d{1,3}(?:\.\d{3})+|\d+),\d{1,2}$")
 
 _CATEGORY_PALETTE: dict[str, str] = {
     "food": "#2E86AB",
@@ -208,14 +210,39 @@ def _coerce_numeric_value(value: Any) -> float:
 
     if isinstance(value, str):
         cleaned = _CURRENCY_TOKEN_RE.sub("", value).strip()
-        if not cleaned:
+        if not cleaned or "_" in cleaned:
             return float("nan")
         # Handle accounting parentheses such as "(45.20)" -> "-45.20"
+        negative = False
         if cleaned.startswith("(") and cleaned.endswith(")") and len(cleaned) > 2:
-            cleaned = "-" + cleaned[1:-1].strip()
+            negative = True
+            cleaned = cleaned[1:-1].strip()
         cleaned = cleaned.replace(" ", "")
+        if not cleaned:
+            return float("nan")
+
+        sign = ""
+        if cleaned[0] in ("+", "-"):
+            if negative:
+                return float("nan")
+            sign = "-" if cleaned[0] == "-" else ""
+            cleaned = cleaned[1:]
+        elif negative:
+            sign = "-"
+
+        if not cleaned:
+            return float("nan")
+
+        if "," in cleaned:
+            if _US_THOUSANDS_RE.match(cleaned):
+                cleaned = cleaned.replace(",", "")
+            elif _EU_DECIMAL_THOUSANDS_RE.match(cleaned):
+                cleaned = cleaned.replace(".", "").replace(",", ".")
+            else:
+                return float("nan")
+
         try:
-            num = float(cleaned)
+            num = float(f"{sign}{cleaned}")
             return num if math.isfinite(num) else float("nan")
         except ValueError:
             return float("nan")
@@ -247,15 +274,17 @@ def _coerce_bool_value(value: Any) -> bool:
 
 
 def _parse_dates(series: pd.Series) -> pd.Series:
-    """Parse an invoice_date series into normalized midnight timestamps (NaT on failure)."""
+    """Parse an invoice_date series into naive midnight timestamps (NaT on failure)."""
+    if isinstance(series.dtype, pd.DatetimeTZDtype):
+        return series.dt.tz_convert(None).dt.normalize()
     if pd.api.types.is_datetime64_any_dtype(series):
         return pd.to_datetime(series, errors="coerce").dt.normalize()
 
     normalized_inputs = [
         _normalize_text_cell(val, case="preserve", default=None) for val in series.tolist()
     ]
-    parsed = pd.to_datetime(normalized_inputs, errors="coerce", format="mixed")
-    return pd.Series(parsed, index=series.index).dt.normalize()
+    parsed = pd.to_datetime(normalized_inputs, errors="coerce", format="mixed", utc=True)
+    return pd.Series(parsed, index=series.index).dt.tz_convert(None).dt.normalize()
 
 
 def _empty_canonical_frame() -> pd.DataFrame:
@@ -442,7 +471,21 @@ def clean_expenses_with_report(
         )
 
     working = df.copy()
-    working.columns = [str(col).strip() for col in working.columns]
+    stripped_cols = [str(col).strip() for col in working.columns]
+    known_cols = set(_CANONICAL_COLUMNS) | set(_COLUMN_ALIASES)
+    normalized_cols: list[str] = []
+    seen_cols: set[str] = set()
+    for col in stripped_cols:
+        low = col.lower()
+        target_col = low if (low in known_cols and low not in stripped_cols) else col
+        if target_col in seen_cols:
+            normalized_cols.append(col)
+        else:
+            normalized_cols.append(target_col)
+            seen_cols.add(target_col)
+    working.columns = normalized_cols
+    if working.columns.duplicated().any():
+        working = working.loc[:, ~working.columns.duplicated(keep="first")].copy()
 
     for alias, canonical in _COLUMN_ALIASES.items():
         if alias in working.columns and canonical not in working.columns:
@@ -546,6 +589,7 @@ def clean_expenses_with_report(
     rejection_counts: dict[str, int] = {}
 
     def _flag(mask: pd.Series, reason: str) -> None:
+        """Record row-level validation failures and increment rejection counts."""
         hits = mask.fillna(False).to_numpy()
         count = int(hits.sum())
         if count > 0:
@@ -708,6 +752,8 @@ def clean_expenses(
     rejected_marked["is_valid"] = False
     rejected_marked["validation_error"] = rejected_marked["invalid_reason"]
     rejected_marked = rejected_marked.drop(columns=["invalid_reason"])
+    if valid_marked.empty:
+        return rejected_marked.reset_index(drop=True)
     return pd.concat([valid_marked, rejected_marked], ignore_index=True)
 
 
@@ -816,6 +862,11 @@ def aggregate_spend_by_month(df: pd.DataFrame) -> pd.DataFrame:
         working["month"] = parsed.dt.strftime("%Y-%m")
     _validate_agg_input(working, ("month", "total"))
 
+    working["month"] = pd.Series(
+        [_normalize_text_cell(m, case="preserve", default=None) for m in working["month"].tolist()],
+        index=working.index,
+        dtype="object",
+    )
     working = working.loc[working["month"].notna()].copy()
     if working.empty:
         return pd.DataFrame(columns=columns)
@@ -992,6 +1043,18 @@ def _render_empty_chart(
     return fig
 
 
+def _currency_axis_formatter(max_val: float) -> mtick.StrMethodFormatter:
+    """Return an appropriate USD tick formatter based on data magnitude."""
+    return mtick.StrMethodFormatter("${x:,.2f}" if 0 < max_val < 10 else "${x:,.0f}")
+
+
+def _truncate_label(text: str, max_len: int = 35) -> str:
+    """Truncate overly long axis tick labels cleanly."""
+    if len(text) <= max_len:
+        return text
+    return f"{text[: max_len - 3]}..."
+
+
 def plot_spend_by_category(
     df: pd.DataFrame,
     *,
@@ -1010,11 +1073,27 @@ def plot_spend_by_category(
     Returns:
         Reusable ``matplotlib.figure.Figure`` instance.
     """
-    by_cat = (
-        df.copy()
-        if {"category_name", "total_spent", "share_pct"}.issubset(df.columns)
-        else aggregate_spend_by_category(df)
-    )
+    if not isinstance(df, pd.DataFrame):
+        raise ValueError(f"df must be a pandas DataFrame, got {type(df).__name__}.")
+
+    if {"category_name", "total_spent"}.issubset(df.columns):
+        by_cat = df.copy()
+        if not by_cat.empty:
+            by_cat["total_spent"] = _coerce_numeric_series(by_cat["total_spent"])
+            by_cat = by_cat.loc[by_cat["total_spent"].notna()].copy()
+            if "share_pct" not in by_cat.columns and not by_cat.empty:
+                grand_total = float(by_cat["total_spent"].sum())
+                by_cat["share_pct"] = (
+                    (by_cat["total_spent"] / grand_total) * 100.0 if grand_total > 0 else 0.0
+                )
+            by_cat = by_cat.sort_values(
+                ["total_spent", "category_name"],
+                ascending=[False, True],
+                kind="mergesort",
+            ).reset_index(drop=True)
+    else:
+        by_cat = aggregate_spend_by_category(df)
+
     if by_cat.empty:
         return _render_empty_chart(
             "Spend by Expense Category",
@@ -1026,7 +1105,7 @@ def plot_spend_by_category(
     fig = _create_figure(figsize=figsize, dpi=dpi)
     ax = fig.add_subplot(111)
 
-    labels = [str(cat).title() for cat in by_cat["category_name"]]
+    labels = [_truncate_label(str(cat).title(), max_len=24) for cat in by_cat["category_name"]]
     values = by_cat["total_spent"].astype(float).tolist()
     shares = by_cat["share_pct"].astype(float).tolist()
     counts = (
@@ -1039,9 +1118,10 @@ def plot_spend_by_category(
         for idx, cat in enumerate(by_cat["category_name"])
     ]
 
-    bars = ax.bar(labels, values, color=colors, width=0.58, edgecolor="#222222", linewidth=0.6)
+    x_pos = np.arange(len(labels))
+    bars = ax.bar(x_pos, values, color=colors, width=0.58, edgecolor="#222222", linewidth=0.6)
     max_val = max(values) if values else 0.0
-    ax.set_ylim(0, max_val * 1.18 if max_val > 0 else 1.0)
+    ax.set_ylim(0, max_val * 1.22 if max_val > 0 else 1.0)
 
     for bar, val, share, cnt in zip(bars, values, shares, counts):
         label_text = f"${val:,.2f}\n({share:.1f}%, n={cnt})" if cnt > 0 else f"${val:,.2f} ({share:.1f}%)"
@@ -1051,14 +1131,20 @@ def plot_spend_by_category(
             label_text,
             ha="center",
             va="bottom",
-            fontsize=9,
+            fontsize=8.5 if len(labels) > 6 else 9.0,
             color="#222222",
         )
 
+    ax.set_xticks(x_pos)
+    ax.set_xticklabels(
+        labels,
+        rotation=25 if len(labels) > 6 else 0,
+        ha="right" if len(labels) > 6 else "center",
+    )
     ax.set_title("Total Spend by Expense Category", fontsize=13, fontweight="bold", pad=14)
     ax.set_xlabel("Category", fontsize=11)
     ax.set_ylabel("Total Spend (USD)", fontsize=11)
-    ax.yaxis.set_major_formatter(mtick.StrMethodFormatter("${x:,.0f}"))
+    ax.yaxis.set_major_formatter(_currency_axis_formatter(max_val))
     ax.grid(axis="y", linestyle="--", alpha=0.35)
     ax.set_axisbelow(True)
     ax.spines["top"].set_visible(False)
@@ -1087,11 +1173,24 @@ def plot_spend_by_month(
     Returns:
         Reusable ``matplotlib.figure.Figure`` instance.
     """
-    by_month = (
-        df.copy()
-        if {"month", "total_spent"}.issubset(df.columns)
-        else aggregate_spend_by_month(df)
-    )
+    if not isinstance(df, pd.DataFrame):
+        raise ValueError(f"df must be a pandas DataFrame, got {type(df).__name__}.")
+
+    if {"month", "total_spent"}.issubset(df.columns):
+        by_month = df.copy()
+        if not by_month.empty:
+            by_month["month"] = pd.Series(
+                [_normalize_text_cell(m, case="preserve", default=None) for m in by_month["month"].tolist()],
+                index=by_month.index,
+                dtype="object",
+            )
+            by_month["total_spent"] = _coerce_numeric_series(by_month["total_spent"])
+            by_month = by_month.loc[
+                by_month["month"].notna() & by_month["total_spent"].notna()
+            ].sort_values("month", ascending=True, kind="mergesort").reset_index(drop=True)
+    else:
+        by_month = aggregate_spend_by_month(df)
+
     if by_month.empty:
         return _render_empty_chart(
             "Monthly Expense Trend",
@@ -1134,7 +1233,7 @@ def plot_spend_by_month(
         )
 
     max_val = max(values) if values else 0.0
-    ax.set_ylim(0, max_val * 1.18 if max_val > 0 else 1.0)
+    ax.set_ylim(0, max_val * 1.22 if max_val > 0 else 1.0)
 
     for bar, val, cnt in zip(bars, values, counts):
         label_text = f"${val:,.2f}\n(n={cnt})" if cnt > 0 else f"${val:,.2f}"
@@ -1144,21 +1243,25 @@ def plot_spend_by_month(
             label_text,
             ha="center",
             va="bottom",
-            fontsize=9.5,
+            fontsize=9.0 if len(months) > 6 else 9.5,
             color="#1D3557",
         )
 
     ax.set_xticks(x_pos)
-    ax.set_xticklabels(months, rotation=25 if len(months) > 6 else 0, ha="right" if len(months) > 6 else "center")
-    ax.set_title("Monthly Expense Spend", fontsize=13, fontweight="bold", pad=14)
+    ax.set_xticklabels(
+        months,
+        rotation=25 if len(months) > 6 else 0,
+        ha="right" if len(months) > 6 else "center",
+    )
+    ax.set_title("Monthly Expense Spend", fontsize=13, fontweight="bold", pad=22)
     ax.set_xlabel("Month (YYYY-MM)", fontsize=11)
     ax.set_ylabel("Total Spend (USD)", fontsize=11)
-    ax.yaxis.set_major_formatter(mtick.StrMethodFormatter("${x:,.0f}"))
+    ax.yaxis.set_major_formatter(_currency_axis_formatter(max_val))
     ax.grid(axis="y", linestyle="--", alpha=0.35)
     ax.set_axisbelow(True)
     ax.spines["top"].set_visible(False)
     ax.spines["right"].set_visible(False)
-    ax.legend(frameon=False, loc="upper right")
+    ax.legend(frameon=False, loc="lower right", bbox_to_anchor=(1.0, 1.01), ncol=2)
 
     fig.tight_layout()
     _save_figure_if_requested(fig, output_path, dpi)
@@ -1185,12 +1288,27 @@ def plot_spend_by_vendor(
     Returns:
         Reusable ``matplotlib.figure.Figure`` instance.
     """
+    if not isinstance(df, pd.DataFrame):
+        raise ValueError(f"df must be a pandas DataFrame, got {type(df).__name__}.")
     valid_top_n = _validate_positive_int(top_n, "top_n")
-    by_vendor = (
-        df.head(valid_top_n).copy()
-        if {"vendor_name", "total_spent"}.issubset(df.columns)
-        else aggregate_spend_by_vendor(df, top_n=valid_top_n)
-    )
+
+    if {"vendor_name", "total_spent"}.issubset(df.columns):
+        by_vendor = df.copy()
+        if not by_vendor.empty:
+            by_vendor["total_spent"] = _coerce_numeric_series(by_vendor["total_spent"])
+            by_vendor = (
+                by_vendor.loc[by_vendor["total_spent"].notna()]
+                .sort_values(
+                    ["total_spent", "vendor_name"],
+                    ascending=[False, True],
+                    kind="mergesort",
+                )
+                .head(valid_top_n)
+                .reset_index(drop=True)
+            )
+    else:
+        by_vendor = aggregate_spend_by_vendor(df, top_n=valid_top_n)
+
     if by_vendor.empty:
         return _render_empty_chart(
             f"Top {valid_top_n} Vendors by Spend",
@@ -1201,7 +1319,7 @@ def plot_spend_by_vendor(
 
     # Reverse order so the highest spender renders at the top of the horizontal bar chart.
     ordered = by_vendor.iloc[::-1].reset_index(drop=True)
-    vendors = ordered["vendor_name"].astype(str).tolist()
+    vendors = [_truncate_label(str(v), max_len=35) for v in ordered["vendor_name"]]
     values = ordered["total_spent"].astype(float).tolist()
     counts = (
         ordered["invoice_count"].astype(int).tolist()
@@ -1247,7 +1365,7 @@ def plot_spend_by_vendor(
     )
     ax.set_xlabel("Total Spend (USD)", fontsize=11)
     ax.set_ylabel("Vendor", fontsize=11)
-    ax.xaxis.set_major_formatter(mtick.StrMethodFormatter("${x:,.0f}"))
+    ax.xaxis.set_major_formatter(_currency_axis_formatter(max_val))
     ax.grid(axis="x", linestyle="--", alpha=0.35)
     ax.set_axisbelow(True)
     ax.spines["top"].set_visible(False)

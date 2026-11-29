@@ -537,19 +537,152 @@ def test_run_eda_and_cli_entrypoint(
     assert eda_main(["--source", "db", "--db", str(db_file), "--top-n", "0"]) == 1
 
 
-def test_real_project_db_eda_integration() -> None:
+def test_real_project_db_eda_integration(tmp_path: Path) -> None:
     """Verify EDA works cleanly on the project's populated SQLite DB and artifacts."""
     if not DB_PATH.is_file():
         pytest.skip("Project SQLite database data/invoices.db not present.")
 
+    out_csv = tmp_path / "expenses.csv"
+    out_charts = tmp_path / "charts"
     report = run_eda(
         source="db",
         db_path=DB_PATH,
-        csv_path=EXPENSES_CSV_PATH,
-        charts_dir=CHARTS_DIR,
+        csv_path=out_csv,
+        charts_dir=out_charts,
     )
     assert report.summary["invoice_count"] == 22
     assert report.summary["total_spend"] == pytest.approx(2092.66)
-    assert EXPENSES_CSV_PATH.is_file()
+    assert out_csv.is_file()
     for key in ("category", "month", "vendor"):
         assert report.chart_paths[key].is_file()
+
+    # Verify committed repository artifacts are present and non-empty without mutating them.
+    assert EXPENSES_CSV_PATH.is_file()
+    for filename in ("spend_by_category.png", "spend_by_month.png", "spend_by_vendor.png"):
+        committed_chart = CHARTS_DIR / filename
+        assert committed_chart.is_file()
+        assert committed_chart.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+
+
+def test_numeric_comma_parsing_mixed_case_columns_and_tz_dates() -> None:
+    """Verify comma-decimal/malformed numbers, Title-Case columns, tz dates, and all-bad concat."""
+    raw = pd.DataFrame(
+        [
+            {
+                "Date": "2026-10-02T14:30:00Z",
+                "Vendor": "Euro Bistro",
+                "Category": "Food",
+                "Amount": "€45,20",
+                "Tax": "3,20",
+            },
+            {
+                "Date": "2026-10-03",
+                "Vendor": "Euro Hotel",
+                "Category": "Travel",
+                "Amount": "€1.234,56",
+                "Tax": "0",
+            },
+            {
+                "Date": "2026-10-04",
+                "Vendor": "Bad Comma Shop",
+                "Category": "Other",
+                "Amount": "1,2,3",
+                "Tax": "0",
+            },
+            {
+                "Date": "2026-10-05",
+                "Vendor": "Underscore Shop",
+                "Category": "Other",
+                "Amount": "1_000",
+                "Tax": "0",
+            },
+        ]
+    )
+
+    result = clean_expenses_with_report(raw)
+    assert result.report.total_rows == 4
+    assert result.report.valid_rows == 2
+    assert result.report.dropped_rows == 2
+    assert result.cleaned_df["total"].tolist() == [45.20, 1234.56]
+    assert result.cleaned_df["tax"].tolist() == [3.20, 0.0]
+    assert result.cleaned_df["month"].tolist() == ["2026-10", "2026-10"]
+    assert pd.api.types.is_datetime64_any_dtype(result.cleaned_df["invoice_date"])
+
+    # Tz-aware datetime Series also normalizes cleanly
+    tz_df = pd.DataFrame(
+        {
+            "invoice_date": pd.to_datetime(["2026-10-02T18:00:00Z", "2026-10-05T04:00:00Z"]),
+            "total": [10.0, 20.0],
+        }
+    )
+    tz_clean = clean_expenses(tz_df)
+    assert tz_clean["invoice_date"].dt.tz is None
+    assert tz_clean["month"].tolist() == ["2026-10", "2026-10"]
+
+    # All-invalid DataFrame with drop_invalid=False
+    all_bad = pd.DataFrame(
+        [
+            {"invoice_date": "not-a-date", "total": -10.0},
+            {"invoice_date": "2026-10-01", "total": "1,2,3"},
+        ]
+    )
+    flagged = clean_expenses(all_bad, drop_invalid=False)
+    assert len(flagged) == 2
+    assert (~flagged["is_valid"]).all()
+
+    # Blank month strings are excluded from monthly aggregation
+    with_blank_month = pd.DataFrame(
+        [
+            {"month": "", "total": 10.0},
+            {"month": "   ", "total": 20.0},
+            {"month": "2026-10", "total": 30.0},
+        ]
+    )
+    agg_month = aggregate_spend_by_month(with_blank_month)
+    assert agg_month["month"].tolist() == ["2026-10"]
+    assert agg_month["total_spent"].tolist() == [30.0]
+
+
+def test_preaggregated_chart_sorting_and_input_validation() -> None:
+    """Verify pre-aggregated DataFrames are sorted properly before plotting and invalid types raise."""
+    pre_vendor = pd.DataFrame(
+        [
+            {"vendor_name": "SMALL VENDOR", "total_spent": 1.25, "invoice_count": 1},
+            {
+                "vendor_name": "VERY LONG ENTERPRISE SUPPLIER NAME INCORPORATED WORLDWIDE",
+                "total_spent": 8.50,
+                "invoice_count": 2,
+            },
+            {"vendor_name": "MID VENDOR", "total_spent": 4.75, "invoice_count": 1},
+        ]
+    )
+    fig_v = plot_spend_by_vendor(pre_vendor, top_n=2)
+    y_labels = [t.get_text() for t in fig_v.axes[0].get_yticklabels()]
+    assert len(y_labels) == 2
+    assert y_labels[0] == "MID VENDOR"
+    assert y_labels[1].endswith("...")
+
+    pre_month = pd.DataFrame(
+        [
+            {"month": "2026-12", "total_spent": 3.50, "invoice_count": 1},
+            {"month": "2026-10", "total_spent": 1.50, "invoice_count": 1},
+            {"month": "2026-11", "total_spent": 2.50, "invoice_count": 1},
+        ]
+    )
+    fig_m = plot_spend_by_month(pre_month)
+    x_labels = [t.get_text() for t in fig_m.axes[0].get_xticklabels()]
+    assert x_labels == ["2026-10", "2026-11", "2026-12"]
+
+    pre_cat = pd.DataFrame(
+        [
+            {"category_name": "food", "total_spent": 2.00},
+            {"category_name": "travel", "total_spent": 7.50},
+        ]
+    )
+    fig_c = plot_spend_by_category(pre_cat)
+    cat_labels = [t.get_text() for t in fig_c.axes[0].get_xticklabels()]
+    assert cat_labels == ["Travel", "Food"]
+
+    for fn in (plot_spend_by_category, plot_spend_by_month, plot_spend_by_vendor):
+        with pytest.raises(ValueError):
+            fn(None)  # type: ignore[arg-type]
