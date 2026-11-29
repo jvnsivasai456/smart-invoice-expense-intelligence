@@ -476,3 +476,71 @@ def test_pipeline_real_ocr_batch_with_corrupt_tiny_and_blank_images(tmp_path: Pa
     assert by_name["03_tiny.png"].success is False
     assert by_name["04_blank.png"].success is False
     assert len(DatabaseManager(db_path=db_file).list_invoices()) == 1
+
+
+def test_pipeline_ml_classifier_and_rule_fallback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Verify InvoicePipeline uses ML model when present and falls back when missing/corrupt."""
+    from ml.predict import ExpenseClassifier
+    from ml.train import train_and_evaluate
+
+    img = save_image(np.full((60, 120, 3), 245, dtype=np.uint8), tmp_path / "ml_test.png")
+    monkeypatch.setattr(
+        OCREngine,
+        "recognize_file",
+        lambda _self, _p, **_kw: OCRResult(
+            text="VERIZON WIRELESS\nDate: 2026-11-01\nUnlimited Data Plan 1 $85.00\nTOTAL: $85.00",
+            confidence=92.0,
+        ),
+    )
+
+    model_file = tmp_path / "pipeline_model.joblib"
+    train_and_evaluate(
+        samples_per_class=16,
+        cv_folds=3,
+        random_state=42,
+        model_path=model_file,
+        save_model=True,
+        eval_labels_dir=None,
+    )
+
+    # 1. Valid trained model -> uses ML classifier
+    ml_pipeline = InvoicePipeline(db_path=tmp_path / "ml.db", model_path=model_file)
+    assert ml_pipeline.classifier_mode == "ml"
+    assert isinstance(ml_pipeline.ml_classifier, ExpenseClassifier)
+    ml_res = ml_pipeline.process_image(img)
+    assert ml_res.success is True
+    assert ml_res.category == "utilities"
+
+    # 2. Missing model -> graceful fallback to infer_category
+    with caplog.at_level("WARNING"):
+        fallback_pipeline = InvoicePipeline(
+            db_path=tmp_path / "fallback.db",
+            model_path=tmp_path / "missing_model.joblib",
+        )
+    assert fallback_pipeline.classifier_mode == "rule_fallback"
+    assert fallback_pipeline.ml_classifier is None
+    assert "falling back to rule-based infer_category" in caplog.text
+    fb_res = fallback_pipeline.process_image(img)
+    assert fb_res.success is True
+    assert fb_res.category == "utilities"
+
+    # 3. Corrupt model -> graceful fallback to infer_category
+    corrupt_model = tmp_path / "corrupt.joblib"
+    corrupt_model.write_bytes(b"not a valid joblib file")
+    corrupt_pipeline = InvoicePipeline(
+        db_path=tmp_path / "corrupt_fb.db",
+        model_path=corrupt_model,
+    )
+    assert corrupt_pipeline.classifier_mode == "rule_fallback"
+    assert corrupt_pipeline.process_image(img).category == "utilities"
+
+    # 4. Custom classifier takes precedence
+    custom_pipeline = InvoicePipeline(
+        db_path=tmp_path / "custom.db",
+        model_path=model_file,
+        category_classifier=lambda _ext: "other",
+    )
+    assert custom_pipeline.classifier_mode == "custom"
+    assert custom_pipeline.process_image(img).category == "other"

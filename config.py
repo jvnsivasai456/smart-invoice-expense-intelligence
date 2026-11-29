@@ -49,6 +49,15 @@ EDA_FIGURE_SIZE: tuple[float, float] = (10.0, 6.0)
 EDA_DEFAULT_VENDOR: str = "UNKNOWN"
 EDA_DEFAULT_CATEGORY: str = "other"
 
+# ML expense classification configuration
+ML_CATEGORIES: tuple[str, ...] = tuple(name for name, _ in DEFAULT_CATEGORIES)
+ML_MODEL_FILENAME: str = "expense_classifier.joblib"
+ML_MODEL_PATH: Path = MODELS_DIR / ML_MODEL_FILENAME
+ML_CV_FOLDS: int = 5
+ML_RANDOM_STATE: int = 42
+ML_MIN_CONFIDENCE: float = 0.35
+ML_SYNTHETIC_SAMPLES_PER_CLASS: int = 60
+
 # OpenCV preprocessing configuration
 PREPROCESS_MIN_DIMENSION: int = 20
 PREPROCESS_MEDIAN_KSIZE: int = 3

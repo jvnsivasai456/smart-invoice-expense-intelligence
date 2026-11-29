@@ -2,7 +2,7 @@
 
 Connects image loading, OpenCV preprocessing + Tesseract OCR (``vision.ocr.OCREngine``),
 NLTK text cleaning and structured field extraction (``nlp.extract.extract_invoice_fields``),
-rule-based category inference (fallback until Phase 7 ML classifier integration),
+ML expense classification (``ml.predict.ExpenseClassifier`` with rule-based fallback),
 and SQLite persistence (``db.database.DatabaseManager``).
 """
 
@@ -28,10 +28,12 @@ from config import (
     DEFAULT_CURRENCY,
     IMAGES_DIR,
     LOG_LEVEL,
+    ML_MODEL_PATH,
     SUPPORTED_IMAGE_SUFFIXES,
     get_logger,
 )
 from db.database import DatabaseError, DatabaseManager, Invoice, InvoiceItem
+from ml.predict import ExpenseClassifier, ModelLoadError
 from nlp.extract import ExtractedInvoice, ExtractionError, extract_invoice_fields
 from vision.ocr import OCREngine, OCRError, OCRResult
 from vision.preprocess import PreprocessingError
@@ -351,6 +353,7 @@ class InvoicePipeline:
         preprocess: bool = True,
         preprocess_stage: str | None = None,
         category_classifier: Callable[[ExtractedInvoice], str] | None = None,
+        model_path: Path | str = ML_MODEL_PATH,
         auto_initialize_db: bool = True,
     ) -> None:
         """Configure pipeline components and ensure the target SQLite database is ready.
@@ -363,7 +366,9 @@ class InvoicePipeline:
             preprocess_stage: Optional preprocessing output stage (``'deskewed'`` or
                 ``'thresholded'``).
             category_classifier: Optional callable mapping ``ExtractedInvoice`` to a
-                category name; defaults to rule-based ``infer_category``.
+                category name; when omitted, attempts to load the trained ML model from
+                ``model_path`` and falls back gracefully to rule-based ``infer_category``.
+            model_path: Path to the trained ``joblib`` ML classifier bundle.
             auto_initialize_db: Whether to initialize schema and default categories
                 upon pipeline construction.
 
@@ -399,6 +404,7 @@ class InvoicePipeline:
             )
         if category_classifier is not None and not callable(category_classifier):
             raise ValueError("category_classifier must be callable.")
+        resolved_model_path = _validate_path_arg(model_path, "model_path")
 
         self.db_manager: DatabaseManager = (
             db_manager if db_manager is not None else DatabaseManager(db_path=db_path)
@@ -406,9 +412,28 @@ class InvoicePipeline:
         self.ocr_engine: OCREngine = ocr_engine if ocr_engine is not None else OCREngine()
         self.preprocess: bool = preprocess
         self.preprocess_stage: str | None = normalized_stage
-        self.category_classifier: Callable[[ExtractedInvoice], str] = (
-            category_classifier if category_classifier is not None else infer_category
-        )
+        self.model_path: Path = resolved_model_path
+        self.ml_classifier: ExpenseClassifier | None = None
+
+        if category_classifier is not None:
+            self.category_classifier: Callable[[ExtractedInvoice], str] = category_classifier
+            self.classifier_mode: str = "custom"
+        else:
+            try:
+                ml_clf = ExpenseClassifier(model_path=resolved_model_path, auto_load=True)
+            except ModelLoadError as exc:
+                logger.warning(
+                    "ML expense classifier unavailable at '%s' (%s); falling back to rule-based infer_category.",
+                    resolved_model_path,
+                    exc,
+                )
+                self.category_classifier = infer_category
+                self.classifier_mode = "rule_fallback"
+            else:
+                self.ml_classifier = ml_clf
+                self.category_classifier = ml_clf
+                self.classifier_mode = "ml"
+                logger.info("Using ML expense classifier from '%s'.", resolved_model_path)
 
         if auto_initialize_db:
             try:
@@ -736,6 +761,12 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         help="Maximum number of images to process when --input is a directory.",
     )
     parser.add_argument(
+        "--model",
+        type=str,
+        default=str(ML_MODEL_PATH),
+        help="Path to trained joblib ML expense classifier bundle.",
+    )
+    parser.add_argument(
         "--log-level",
         default=LOG_LEVEL,
         choices=["DEBUG", "INFO", "WARNING", "ERROR"],
@@ -748,7 +779,15 @@ def _configure_logging(level_name: str) -> None:
     """Set logging level on package loggers consistently."""
     level = getattr(logging, level_name.upper(), logging.INFO)
     logger.setLevel(level)
-    for module_name in ("db.database", "vision.preprocess", "vision.ocr", "nlp.clean", "nlp.extract"):
+    for module_name in (
+        "db.database",
+        "vision.preprocess",
+        "vision.ocr",
+        "nlp.clean",
+        "nlp.extract",
+        "ml.train",
+        "ml.predict",
+    ):
         logging.getLogger(module_name).setLevel(level)
 
 
@@ -761,10 +800,12 @@ def main(argv: list[str] | None = None) -> int:
     try:
         input_path = _validate_path_arg(args.input, "--input")
         db_path = _validate_path_arg(args.db, "--db")
+        model_path = _validate_path_arg(args.model, "--model")
         pipeline = InvoicePipeline(
             db_path=db_path,
             preprocess=not args.no_preprocess,
             preprocess_stage=args.preprocess_stage,
+            model_path=model_path,
         )
         summary = pipeline.process_path(
             input_path,
