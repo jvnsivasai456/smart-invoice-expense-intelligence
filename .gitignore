@@ -13,6 +13,7 @@ env/
 data/*.db
 data/*.sqlite
 data/*.sqlite3
+data/nltk_data/
 *.log
 
 # Environment / IDE

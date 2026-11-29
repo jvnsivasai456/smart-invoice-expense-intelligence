@@ -15,6 +15,7 @@ DATA_DIR: Path = BASE_DIR / "data"
 IMAGES_DIR: Path = DATA_DIR / "images"
 LABELS_DIR: Path = DATA_DIR / "labels"
 SAMPLES_DIR: Path = DATA_DIR / "samples"
+NLTK_DATA_DIR: Path = DATA_DIR / "nltk_data"
 DB_DIR: Path = BASE_DIR / "db"
 ML_DIR: Path = BASE_DIR / "ml"
 MODELS_DIR: Path = ML_DIR / "models"
@@ -35,6 +36,7 @@ DEFAULT_CATEGORIES: tuple[tuple[str, str], ...] = (
 
 # Domain defaults and thresholds
 DEFAULT_CURRENCY: str = "USD"
+SUPPORTED_IMAGE_SUFFIXES: tuple[str, ...] = (".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff")
 OCR_MIN_CONFIDENCE: float = 50.0
 ANOMALY_ZSCORE_THRESHOLD: float = 2.5
 ANOMALY_IQR_MULTIPLIER: float = 1.5

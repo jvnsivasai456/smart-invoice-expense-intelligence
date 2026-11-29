@@ -23,9 +23,14 @@ if __package__ in (None, ""):
     if _ROOT_DIR not in sys.path:
         sys.path.insert(0, _ROOT_DIR)
 
-from config import NLP_STOPWORD_LANGUAGE, get_logger
+from config import NLP_STOPWORD_LANGUAGE, NLTK_DATA_DIR, get_logger
 
 logger = get_logger(__name__)
+
+if NLTK_DATA_DIR.is_dir():
+    _nltk_data_path = str(NLTK_DATA_DIR)
+    if _nltk_data_path not in nltk.data.path:
+        nltk.data.path.insert(0, _nltk_data_path)
 
 _RULE_LINE_RE = re.compile(r"^[\s\-_=*~•·.|:;/\\]{3,}$")
 _LEADING_NOISE_RE = re.compile(
