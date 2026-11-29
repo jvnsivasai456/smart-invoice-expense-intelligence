@@ -157,7 +157,7 @@ class ExpenseChatbot:
             y_match = _YEAR_RE.search(lowered)
             if y_match:
                 year = int(y_match.group(1))
-            for tok in tokens + lemmas:
+            for tok in tokens:
                 if tok in _MONTH_MAP:
                     month = _MONTH_MAP[tok]
                     break
@@ -365,9 +365,9 @@ class ExpenseChatbot:
 
         scope_parts: list[str] = []
         if entities.category:
-            scope_parts.append(f"category '{entities.category}'")
+            scope_parts.append(f"on {entities.category}")
         if entities.vendor:
-            scope_parts.append(f"vendor '{entities.vendor}'")
+            scope_parts.append(f"at {entities.vendor}")
         if entities.month:
             month_name = _MONTH_NUM_TO_NAME.get(entities.month, str(entities.month))
             scope_parts.append(f"in {month_name}" + (f" {entities.year}" if entities.year else ""))
