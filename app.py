@@ -1,0 +1,538 @@
+"""Streamlit dashboard for the Smart Invoice & Expense Intelligence System.
+
+Provides four interactive tabs:
+1. Receipt Upload & Extraction (with OpenCV preview, OCR, ML classification, and editable fields)
+2. Analytics & EDA Charts (category, monthly, and vendor spend via Pandas/Matplotlib)
+3. Anomaly Detection & Duplicates (SciPy z-score/IQR, Kruskal-Wallis/ANOVA, HashMap duplicates)
+4. Natural-Language Expense Chatbot (NLTK intent & entity queries over SQLite)
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date
+from pathlib import Path
+import sys
+from typing import Any
+
+import cv2
+import numpy as np
+import pandas as pd
+import streamlit as st
+
+if __package__ in (None, ""):
+    _ROOT_DIR = str(Path(__file__).resolve().parent)
+    if _ROOT_DIR not in sys.path:
+        sys.path.insert(0, _ROOT_DIR)
+
+from algo.duplicates import DuplicateDetector, DuplicateMatch
+from algo.ranking import VendorSpend, top_n_vendors
+from algo.trie import VendorTrie
+from analysis.anomalies import AnomalyReport, persist_anomalies, run_anomaly_detection
+from analysis.eda import (
+    clean_expenses_with_report,
+    plot_spend_by_category,
+    plot_spend_by_month,
+    plot_spend_by_vendor,
+)
+from chatbot.bot import ExpenseChatbot
+from config import (
+    ANOMALY_HYPOTHESIS_ALPHA,
+    ANOMALY_IQR_MULTIPLIER,
+    ANOMALY_ZSCORE_THRESHOLD,
+    DB_PATH,
+    DEFAULT_CATEGORIES,
+    DEFAULT_CURRENCY,
+    ML_MODEL_PATH,
+    ensure_directories,
+    get_logger,
+)
+from db.database import DatabaseError, DatabaseManager, Invoice, InvoiceItem
+from main import infer_category
+from ml.predict import ExpenseClassifier, PredictionError, PredictionResult
+from nlp.extract import ExtractedInvoice, extract_invoice_fields
+from vision.ocr import OCREngine, OCRResult
+from vision.preprocess import PreprocessResult, preprocess_image
+
+logger = get_logger(__name__)
+
+
+@dataclass(slots=True)
+class UploadedReceiptAnalysis:
+    """Intermediate analysis bundle returned for an uploaded receipt image."""
+
+    bgr_image: np.ndarray
+    preprocess_result: PreprocessResult
+    ocr_result: OCRResult
+    extracted: ExtractedInvoice
+    predicted_category: str
+    ml_prediction: PredictionResult | None = None
+
+
+def get_db_manager(db_path: Path | str = DB_PATH) -> DatabaseManager:
+    """Initialize and return a DatabaseManager instance."""
+    ensure_directories()
+    db = DatabaseManager(db_path=db_path)
+    if not Path(db_path).exists():
+        db.initialize(seed_categories=True)
+    return db
+
+
+def analyze_uploaded_bytes(
+    image_bytes: bytes,
+    filename: str = "uploaded_receipt.png",
+    preprocess_stage: str = "deskewed",
+    model_path: Path | str = ML_MODEL_PATH,
+) -> UploadedReceiptAnalysis:
+    """Decode uploaded image bytes and run OpenCV -> OCR -> NLTK -> ML classification.
+
+    Args:
+        image_bytes: Raw uploaded image bytes.
+        filename: Original filename for metadata/logging.
+        preprocess_stage: OpenCV stage passed to Tesseract (``'deskewed'`` or ``'thresholded'``).
+        model_path: Path to trained joblib ML expense classifier.
+
+    Returns:
+        ``UploadedReceiptAnalysis`` containing preprocessed image, OCR, extraction, and category.
+
+    Raises:
+        ValueError: If bytes are empty or image cannot be decoded.
+    """
+    if not image_bytes:
+        raise ValueError("Uploaded image is empty.")
+    arr = np.frombuffer(image_bytes, dtype=np.uint8)
+    bgr = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+    if bgr is None or bgr.size == 0:
+        raise ValueError(f"Could not decode image '{filename}'.")
+
+    prep = preprocess_image(bgr)
+    engine = OCREngine(preprocess_stage=preprocess_stage)
+    ocr_res = engine.recognize_image(bgr, preprocess=True)
+    extracted = extract_invoice_fields(ocr_res.text)
+
+    ml_pred: PredictionResult | None = None
+    category = infer_category(extracted)
+    model_file = Path(model_path)
+    if model_file.is_file():
+        try:
+            classifier = ExpenseClassifier(model_path=model_file)
+            classifier.load()
+            ml_pred = classifier.predict_invoice(extracted)
+            category = ml_pred.category
+        except PredictionError as exc:
+            logger.warning("ML classification fallback to rules: %s", exc)
+
+    return UploadedReceiptAnalysis(
+        bgr_image=bgr,
+        preprocess_result=prep,
+        ocr_result=ocr_res,
+        extracted=extracted,
+        predicted_category=category,
+        ml_prediction=ml_pred,
+    )
+
+
+def save_edited_invoice(
+    db: DatabaseManager,
+    vendor_name: str,
+    category_name: str,
+    invoice_date: str,
+    total: float,
+    invoice_number: str | None = None,
+    subtotal: float | None = None,
+    tax: float = 0.0,
+    currency: str = DEFAULT_CURRENCY,
+    raw_text: str | None = None,
+    ocr_confidence: float | None = None,
+    notes: str | None = None,
+    items: list[dict[str, Any]] | None = None,
+) -> tuple[int, bool]:
+    """Validate editable invoice fields, check duplicate key, and save to SQLite.
+
+    Args:
+        db: Initialized DatabaseManager.
+        vendor_name: Edited vendor name.
+        category_name: Edited expense category name.
+        invoice_date: ISO date (YYYY-MM-DD).
+        total: Invoice total amount.
+        invoice_number: Optional invoice number.
+        subtotal: Optional subtotal.
+        tax: Tax amount.
+        currency: 3-letter currency code.
+        raw_text: Optional OCR raw text.
+        ocr_confidence: Optional OCR confidence score.
+        notes: Optional user notes.
+        items: Optional list of item dicts (description, quantity, unit_price, line_total).
+
+    Returns:
+        Tuple of ``(saved_invoice_id, is_potential_duplicate)``.
+    """
+    existing = db.get_invoices_with_details()
+    detector = DuplicateDetector()
+    for row in existing:
+        detector.add(str(row["vendor_name"]), str(row["invoice_date"]), float(row["total"]), record=row["invoice_id"])
+    is_dup = detector.is_duplicate(vendor_name, invoice_date, float(total))
+
+    parsed_items: list[InvoiceItem] = []
+    for item in items or []:
+        desc = str(item.get("description", "")).strip()
+        if not desc:
+            continue
+        parsed_items.append(
+            InvoiceItem(
+                description=desc,
+                quantity=float(item.get("quantity", 1.0)),
+                unit_price=float(item.get("unit_price", 0.0)),
+                line_total=(
+                    float(item["line_total"]) if item.get("line_total") is not None else None
+                ),
+            )
+        )
+
+    # Validate Invoice fields before creating vendor/category rows
+    probe_invoice = Invoice(
+        vendor_id=1,
+        category_id=1,
+        invoice_number=invoice_number or None,
+        invoice_date=invoice_date,
+        subtotal=subtotal,
+        tax=tax,
+        total=total,
+        currency=currency or DEFAULT_CURRENCY,
+        raw_text=raw_text,
+        ocr_confidence=ocr_confidence,
+        notes=notes or None,
+        items=parsed_items,
+    )
+    vendor = db.get_or_create_vendor(vendor_name, category_hint=category_name)
+    category = db.get_or_create_category(category_name)
+    assert vendor.id is not None and category.id is not None
+    probe_invoice.vendor_id = vendor.id
+    probe_invoice.category_id = category.id
+    invoice_id = db.create_invoice(probe_invoice)
+    logger.info("Saved dashboard invoice id=%d vendor=%s total=%.2f", invoice_id, vendor.name, total)
+    return invoice_id, is_dup
+
+
+def load_dashboard_snapshot(db: DatabaseManager) -> dict[str, Any]:
+    """Load joined invoices, cleaned DataFrame, vendor trie, top spenders, and duplicates."""
+    details = db.get_invoices_with_details()
+    raw_df = pd.DataFrame(details)
+    if not raw_df.empty:
+        clean_res = clean_expenses_with_report(raw_df, drop_duplicates=False)
+        cleaned_df = clean_res.cleaned_df
+        clean_report = clean_res.report
+    else:
+        cleaned_df = pd.DataFrame()
+        clean_report = None
+
+    trie = VendorTrie()
+    for v in db.list_vendors():
+        trie.insert(v.name)
+
+    ranked: list[VendorSpend] = top_n_vendors(details, n=5) if details else []
+    duplicates: list[DuplicateMatch] = (
+        DuplicateDetector.find_duplicates_in_records(details) if details else []
+    )
+
+    return {
+        "details": details,
+        "cleaned_df": cleaned_df,
+        "clean_report": clean_report,
+        "trie": trie,
+        "top_vendors": ranked,
+        "duplicates": duplicates,
+    }
+
+
+def _bgr_to_rgb(image: np.ndarray) -> np.ndarray:
+    """Convert a grayscale or BGR numpy image to RGB for Streamlit display."""
+    if image.ndim == 2:
+        return cv2.cvtColor(image, cv2.COLOR_GRAY2RGB)
+    return cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
+
+
+def _render_upload_tab(db: DatabaseManager, trie: VendorTrie) -> None:
+    """Render Tab 1: Receipt Upload, Extraction, and Editable Persistence."""
+    st.subheader("Upload & Extract Receipt / Invoice")
+    col_opt1, col_opt2 = st.columns([2, 1])
+    with col_opt1:
+        uploaded = st.file_uploader(
+            "Choose a receipt or invoice image",
+            type=["png", "jpg", "jpeg", "bmp", "tif", "tiff"],
+        )
+    with col_opt2:
+        stage = st.selectbox("OCR Preprocessing Stage", ["deskewed", "thresholded"], index=0)
+
+    if uploaded is not None:
+        file_token = f"{uploaded.name}:{uploaded.size}:{stage}"
+        if st.session_state.get("last_file_token") != file_token:
+            try:
+                analysis = analyze_uploaded_bytes(
+                    uploaded.getvalue(),
+                    filename=uploaded.name,
+                    preprocess_stage=stage,
+                )
+                st.session_state["last_analysis"] = analysis
+                st.session_state["last_file_token"] = file_token
+            except Exception as exc:
+                st.error(f"Failed to process receipt: {exc}")
+                return
+
+    analysis: UploadedReceiptAnalysis | None = st.session_state.get("last_analysis")
+    if analysis is None:
+        st.info("Upload a receipt image above to run OpenCV preprocessing, Tesseract OCR, NLTK extraction, and ML classification.")
+        return
+
+    img_col1, img_col2 = st.columns(2)
+    with img_col1:
+        st.caption("Original Image")
+        st.image(_bgr_to_rgb(analysis.bgr_image), use_container_width=True)
+    with img_col2:
+        prep_img = (
+            analysis.preprocess_result.thresholded
+            if stage == "thresholded"
+            else analysis.preprocess_result.deskewed
+        )
+        st.caption(
+            f"Preprocessed ({stage}, skew={analysis.preprocess_result.skew_angle:.2f} deg, "
+            f"perspective={analysis.preprocess_result.perspective_applied})"
+        )
+        st.image(_bgr_to_rgb(prep_img), use_container_width=True)
+
+    m1, m2, m3 = st.columns(3)
+    m1.metric("OCR Confidence", f"{analysis.ocr_result.confidence:.1f}%")
+    m2.metric("Predicted Category", analysis.predicted_category.title())
+    if analysis.ml_prediction is not None:
+        m3.metric("ML Confidence", f"{analysis.ml_prediction.confidence * 100:.1f}%")
+    else:
+        m3.metric("Classifier", "Rule-based")
+
+    with st.expander("Raw OCR Text"):
+        st.text(analysis.ocr_result.text)
+
+    st.markdown("### Review & Edit Extracted Fields")
+    vendor_prefix = st.text_input(
+        "Vendor Autocomplete Hint (Trie lookup)",
+        value="",
+        placeholder="Type prefix e.g. 'Sta' or 'Del'...",
+    )
+    if vendor_prefix.strip():
+        suggestions = trie.autocomplete(vendor_prefix, limit=5)
+        st.caption(f"Suggestions: {', '.join(suggestions) if suggestions else 'No existing matches'}")
+
+    ext = analysis.extracted
+    categories = [name for name, _ in DEFAULT_CATEGORIES]
+    cat_idx = categories.index(analysis.predicted_category) if analysis.predicted_category in categories else 4
+
+    with st.form("edit_invoice_form"):
+        f1, f2, f3 = st.columns(3)
+        vendor_val = f1.text_input("Vendor", value=ext.vendor or "")
+        category_val = f2.selectbox("Category", options=categories, index=cat_idx)
+        date_val = f3.text_input("Invoice Date (YYYY-MM-DD)", value=ext.invoice_date or date.today().isoformat())
+
+        f4, f5, f6, f7 = st.columns(4)
+        inv_num_val = f4.text_input("Invoice Number", value=ext.invoice_number or "")
+        subtotal_val = f5.number_input("Subtotal", min_value=0.0, value=float(ext.subtotal or 0.0), step=0.01)
+        tax_val = f6.number_input("Tax", min_value=0.0, value=float(ext.tax or 0.0), step=0.01)
+        total_val = f7.number_input("Total", min_value=0.0, value=float(ext.total or 0.0), step=0.01)
+
+        currency_val = st.text_input("Currency", value=ext.currency or DEFAULT_CURRENCY)
+        notes_val = st.text_input("Notes", value="")
+
+        items_seed = [
+            {
+                "description": it.description,
+                "quantity": it.quantity,
+                "unit_price": it.unit_price,
+                "line_total": it.line_total,
+            }
+            for it in ext.items
+        ] or [{"description": "", "quantity": 1.0, "unit_price": 0.0, "line_total": 0.0}]
+        edited_items_df = st.data_editor(pd.DataFrame(items_seed), num_rows="dynamic", use_container_width=True)
+
+        submitted = st.form_submit_button("Save Invoice to SQLite")
+        if submitted:
+            try:
+                saved_id, is_dup = save_edited_invoice(
+                    db=db,
+                    vendor_name=vendor_val,
+                    category_name=category_val,
+                    invoice_date=date_val,
+                    total=float(total_val),
+                    invoice_number=inv_num_val or None,
+                    subtotal=float(subtotal_val) if subtotal_val > 0 else None,
+                    tax=float(tax_val),
+                    currency=currency_val,
+                    raw_text=analysis.ocr_result.text,
+                    ocr_confidence=analysis.ocr_result.confidence,
+                    notes=notes_val or None,
+                    items=edited_items_df.to_dict(orient="records"),
+                )
+                if is_dup:
+                    st.warning(f"Saved Invoice #{saved_id}, though a matching (vendor, date, total) duplicate already existed.")
+                else:
+                    st.success(f"Saved Invoice #{saved_id} to SQLite.")
+            except (ValueError, DatabaseError) as exc:
+                st.error(f"Validation/DB error: {exc}")
+
+
+def _render_analytics_tab(snapshot: dict[str, Any]) -> None:
+    """Render Tab 2: Spending KPIs, EDA Charts, and Invoice Table."""
+    st.subheader("Expense Analytics & EDA")
+    details: list[dict[str, Any]] = snapshot["details"]
+    cleaned_df: pd.DataFrame = snapshot["cleaned_df"]
+    if not details or cleaned_df.empty:
+        st.info("No invoices in SQLite yet. Process images or upload a receipt first.")
+        return
+
+    total_spend = float(cleaned_df["total"].sum())
+    avg_spend = float(cleaned_df["total"].mean())
+    anomaly_count = sum(1 for d in details if d.get("is_anomaly"))
+
+    k1, k2, k3, k4 = st.columns(4)
+    k1.metric("Total Spend", f"${total_spend:,.2f}")
+    k2.metric("Invoices", str(len(cleaned_df)))
+    k3.metric("Average Invoice", f"${avg_spend:,.2f}")
+    k4.metric("Flagged Anomalies", str(anomaly_count))
+
+    c1, c2 = st.columns(2)
+    with c1:
+        st.pyplot(plot_spend_by_category(cleaned_df), clear_figure=True)
+    with c2:
+        st.pyplot(plot_spend_by_month(cleaned_df), clear_figure=True)
+
+    st.pyplot(plot_spend_by_vendor(cleaned_df, top_n=10), clear_figure=True)
+
+    st.markdown("### All Stored Invoices")
+    display_cols = [
+        "invoice_id", "invoice_date", "vendor_name", "category_name",
+        "total", "currency", "ocr_confidence", "is_anomaly", "anomaly_reason",
+    ]
+    df_view = pd.DataFrame(details)[[c for c in display_cols if c in details[0]]]
+    st.dataframe(df_view, use_container_width=True)
+
+
+def _render_anomalies_tab(db: DatabaseManager, snapshot: dict[str, Any]) -> None:
+    """Render Tab 3: SciPy Anomaly Detection, Hypothesis Test, and Duplicate Check."""
+    st.subheader("SciPy Anomaly Detection & Duplicate Inspection")
+    col1, col2, col3 = st.columns(3)
+    z_thr = col1.slider("Z-score Threshold", 1.5, 4.0, float(ANOMALY_ZSCORE_THRESHOLD), 0.1)
+    iqr_mult = col2.slider("IQR Multiplier", 1.0, 3.0, float(ANOMALY_IQR_MULTIPLIER), 0.1)
+    test_type = col3.selectbox("Category Hypothesis Test", ["kruskal", "anova"], index=0)
+
+    report: AnomalyReport = run_anomaly_detection(
+        db,
+        zscore_threshold=z_thr,
+        iqr_multiplier=iqr_mult,
+        hypothesis_test=test_type,
+        alpha=ANOMALY_HYPOTHESIS_ALPHA,
+    )
+
+    if st.button("Persist Anomaly Flags to SQLite"):
+        flagged, cleared = persist_anomalies(db, report)
+        st.success(f"Updated SQLite: {flagged} flagged, {cleared} cleared.")
+
+    if report.category_test is not None:
+        ct = report.category_test
+        st.info(f"**Hypothesis Test:** {ct.summary}")
+
+    if report.anomalies:
+        anom_rows = [
+            {
+                "Invoice ID": a.invoice_id,
+                "Vendor": a.vendor_name,
+                "Category": a.category_name,
+                "Date": a.invoice_date,
+                "Total ($)": a.total,
+                "Reasons": a.reason_text,
+            }
+            for a in report.anomalies
+        ]
+        st.dataframe(pd.DataFrame(anom_rows), use_container_width=True)
+    else:
+        st.success("No statistical anomalies detected under current thresholds.")
+
+    st.markdown("### Duplicate Invoice Check (HashMap: Vendor + Date + Total)")
+    duplicates: list[DuplicateMatch] = snapshot["duplicates"]
+    if duplicates:
+        dup_rows = [
+            {
+                "Vendor": m.key.vendor_norm.title(),
+                "Date": m.key.invoice_date,
+                "Total ($)": m.key.total_cents / 100.0,
+                "Occurrences": m.count,
+            }
+            for m in duplicates
+        ]
+        st.dataframe(pd.DataFrame(dup_rows), use_container_width=True)
+    else:
+        st.caption("No duplicate invoices detected in SQLite.")
+
+
+def _render_chatbot_tab(db: DatabaseManager) -> None:
+    """Render Tab 4: NLTK Expense Intelligence Chatbot."""
+    st.subheader("Ask Questions About Your Expenses")
+    bot = ExpenseChatbot(db=db)
+
+    if "chat_history" not in st.session_state:
+        st.session_state["chat_history"] = []
+
+    quick_cols = st.columns(4)
+    presets = [
+        "How much did I spend on travel in October?",
+        "Top 5 vendors",
+        "Show suspicious invoices",
+        "Monthly spending summary",
+    ]
+    selected_prompt: str | None = None
+    for idx, label in enumerate(presets):
+        if quick_cols[idx].button(label):
+            selected_prompt = label
+
+    user_prompt = st.chat_input("Ask about spending, categories, vendors, or anomalies...")
+    prompt = selected_prompt or user_prompt
+
+    if prompt:
+        resp = bot.ask(prompt)
+        st.session_state["chat_history"].append({"role": "user", "content": prompt})
+        st.session_state["chat_history"].append(
+            {"role": "assistant", "content": f"**[{resp.intent}]** {resp.answer}"}
+        )
+
+    for msg in st.session_state["chat_history"]:
+        with st.chat_message(msg["role"]):
+            st.markdown(msg["content"])
+
+
+def main() -> None:
+    """Run the Streamlit Smart Invoice & Expense Intelligence dashboard."""
+    st.set_page_config(
+        page_title="Smart Invoice & Expense Intelligence",
+        page_icon="🧾",
+        layout="wide",
+    )
+    st.title("Smart Invoice & Expense Intelligence System")
+    st.caption("OpenCV + Tesseract OCR + NLTK + TF-IDF/LogReg + SciPy + SQLite")
+
+    db = get_db_manager(DB_PATH)
+    snapshot = load_dashboard_snapshot(db)
+
+    tab1, tab2, tab3, tab4 = st.tabs([
+        "Receipt Upload & Extract",
+        "EDA & Charts",
+        "Anomalies & Duplicates",
+        "Chatbot",
+    ])
+    with tab1:
+        _render_upload_tab(db, snapshot["trie"])
+    with tab2:
+        _render_analytics_tab(snapshot)
+    with tab3:
+        _render_anomalies_tab(db, snapshot)
+    with tab4:
+        _render_chatbot_tab(db)
+
+
+if __name__ == "__main__":
+    main()
