@@ -56,14 +56,17 @@ _CATEGORY_KEYWORD_RULES: dict[str, tuple[tuple[str, int], ...]] = {
         ("hardware", 3),
         ("tool organizer", 3),
         ("tool", 2),
+        ("tools", 2),
         ("tape", 1),
     ),
     "utilities": (
         ("electric", 3),
         ("electricity", 3),
+        ("electric bill", 4),
         ("pg&e", 3),
         ("power", 2),
         ("water", 3),
+        ("water bill", 4),
         ("sewer", 3),
         ("utility", 3),
         ("utilities", 3),
@@ -85,12 +88,17 @@ _CATEGORY_KEYWORD_RULES: dict[str, tuple[tuple[str, int], ...]] = {
         ("uber", 3),
         ("lyft", 3),
         ("taxi", 3),
+        ("taxis", 3),
         ("airport", 3),
         ("flight", 3),
+        ("flights", 3),
         ("airline", 3),
+        ("airlines", 3),
         ("air lines", 3),
+        ("boarding pass", 3),
         ("delta", 2),
         ("hotel", 3),
+        ("hotels", 3),
         ("marriott", 3),
         ("hilton", 3),
         ("hyatt", 3),
@@ -105,35 +113,48 @@ _CATEGORY_KEYWORD_RULES: dict[str, tuple[tuple[str, int], ...]] = {
         ("gasoline", 3),
         ("unleaded", 3),
         ("shell", 2),
+        ("chevron", 3),
+        ("exxon", 3),
+        ("hertz", 3),
+        ("avis", 3),
+        ("rental car", 3),
         ("car wash", 2),
         ("ride", 2),
     ),
     "food": (
+        ("uber eats", 6),
+        ("doordash", 4),
+        ("grubhub", 4),
         ("coffee", 3),
         ("cafe", 3),
         ("caffe", 3),
         ("starbucks", 3),
+        ("dunkin", 3),
         ("blue bottle", 3),
         ("latte", 3),
         ("espresso", 3),
         ("croissant", 3),
         ("bakery", 3),
+        ("bakeries", 3),
         ("bread", 3),
         ("panera", 3),
         ("grill", 3),
         ("chipotle", 3),
         ("restaurant", 3),
+        ("restaurants", 3),
         ("dining", 3),
         ("sandwich", 3),
         ("soup", 3),
         ("bowl", 2),
         ("grocery", 3),
+        ("groceries", 3),
         ("whole foods", 3),
         ("organic", 2),
         ("apples", 2),
         ("tart", 2),
         ("guac", 2),
         ("meal", 2),
+        ("meals", 2),
     ),
     "office": (
         ("staples", 3),
@@ -142,14 +163,18 @@ _CATEGORY_KEYWORD_RULES: dict[str, tuple[tuple[str, int], ...]] = {
         ("best buy", 3),
         ("copy paper", 3),
         ("paper", 2),
+        ("pen", 3),
         ("pens", 3),
         ("binder", 3),
+        ("binders", 3),
         ("toner", 3),
         ("cartridge", 3),
         ("sticky notes", 3),
         ("keyboard", 3),
+        ("keyboards", 3),
         ("mouse", 3),
         ("monitor", 3),
+        ("monitors", 3),
         ("usb-c", 3),
         ("usb", 2),
         ("adobe", 3),
@@ -470,16 +495,12 @@ class InvoicePipeline:
             assert extracted.total is not None
 
             items = _build_invoice_items(extracted)
-            vendor_rec = self.db_manager.get_or_create_vendor(
-                extracted.vendor, category_hint=category_name
-            )
-            category_rec = self.db_manager.get_or_create_category(category_name)
-            if vendor_rec.id is None or category_rec.id is None:
-                raise DatabaseError("Resolved vendor or category record is missing an ID.")
 
+            # Validate Invoice domain fields before touching SQLite so validation errors
+            # cannot leave orphan vendor or category records behind.
             invoice = Invoice(
-                vendor_id=vendor_rec.id,
-                category_id=category_rec.id,
+                vendor_id=1,
+                category_id=1,
                 invoice_number=extracted.invoice_number,
                 invoice_date=extracted.invoice_date,
                 subtotal=extracted.subtotal,
@@ -491,6 +512,16 @@ class InvoicePipeline:
                 ocr_confidence=ocr_result.confidence,
                 items=items,
             )
+
+            vendor_rec = self.db_manager.get_or_create_vendor(
+                extracted.vendor, category_hint=category_name
+            )
+            category_rec = self.db_manager.get_or_create_category(category_name)
+            if vendor_rec.id is None or category_rec.id is None:
+                raise DatabaseError("Resolved vendor or category record is missing an ID.")
+
+            invoice.vendor_id = vendor_rec.id
+            invoice.category_id = category_rec.id
             invoice_id = self.db_manager.create_invoice(invoice)
 
             logger.info(
@@ -672,14 +703,14 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--input",
         "-i",
-        type=Path,
-        default=IMAGES_DIR,
+        type=str,
+        default=str(IMAGES_DIR),
         help="Path to a receipt image file or directory of images (default: data/images).",
     )
     parser.add_argument(
         "--db",
-        type=Path,
-        default=DB_PATH,
+        type=str,
+        default=str(DB_PATH),
         help="Path to SQLite database file (default: data/invoices.db).",
     )
     parser.add_argument(
@@ -728,13 +759,15 @@ def main(argv: list[str] | None = None) -> int:
     _configure_logging(args.log_level)
 
     try:
+        input_path = _validate_path_arg(args.input, "--input")
+        db_path = _validate_path_arg(args.db, "--db")
         pipeline = InvoicePipeline(
-            db_path=args.db,
+            db_path=db_path,
             preprocess=not args.no_preprocess,
             preprocess_stage=args.preprocess_stage,
         )
         summary = pipeline.process_path(
-            args.input,
+            input_path,
             recursive=args.recursive,
             limit=args.limit,
         )

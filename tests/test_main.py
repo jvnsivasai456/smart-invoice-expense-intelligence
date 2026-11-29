@@ -70,6 +70,22 @@ def test_infer_category_covers_all_categories_and_edge_cases() -> None:
         vendor="ACME CONSULTING",
         items=[ExtractedLineItem(description="Advisory Retainer", quantity=1, unit_price=500.0, line_total=500.0)],
     )
+    uber_eats = ExtractedInvoice(
+        vendor="UBER EATS",
+        items=[ExtractedLineItem(description="Chicken Bowl", quantity=1, unit_price=14.0, line_total=14.0)],
+    )
+    southwest = ExtractedInvoice(
+        vendor="SOUTHWEST AIRLINES",
+        items=[ExtractedLineItem(description="Boarding Pass SFO-DAL", quantity=1, unit_price=220.0, line_total=220.0)],
+    )
+    doordash = ExtractedInvoice(
+        vendor="DOORDASH",
+        items=[ExtractedLineItem(description="Lunch Order", quantity=1, unit_price=18.5, line_total=18.5)],
+    )
+    gel_pen = ExtractedInvoice(
+        vendor="MUJI",
+        items=[ExtractedLineItem(description="Black Gel Pen", quantity=2, unit_price=2.5, line_total=5.0)],
+    )
 
     assert infer_category(food) == "food"
     assert infer_category(travel) == "travel"
@@ -77,6 +93,10 @@ def test_infer_category_covers_all_categories_and_edge_cases() -> None:
     assert infer_category(utilities) == "utilities"
     assert infer_category(fedex_other) == "other"
     assert infer_category(unknown) == "other"
+    assert infer_category(uber_eats) == "food"
+    assert infer_category(southwest) == "travel"
+    assert infer_category(doordash) == "food"
+    assert infer_category(gel_pen) == "office"
     assert infer_category(ExtractedInvoice()) == "other"
 
     with pytest.raises(ValueError):
@@ -351,9 +371,108 @@ def test_pipeline_cli_entrypoint(
     all_fail_db = tmp_path / "fail_cli.db"
     assert pipeline_main(["--input", str(img_b), "--db", str(all_fail_db)]) == 1
 
-    # Missing input path, empty dir, and invalid limit return 1
+    # Missing input path, empty strings, empty dir, and invalid limit return 1
     assert pipeline_main(["--input", str(tmp_path / "missing"), "--db", str(db_file)]) == 1
+    assert pipeline_main(["--input", "", "--db", str(db_file)]) == 1
+    assert pipeline_main(["--input", str(img_dir), "--db", ""]) == 1
     empty_dir = tmp_path / "empty"
     empty_dir.mkdir()
     assert pipeline_main(["--input", str(empty_dir), "--db", str(db_file)]) == 1
     assert pipeline_main(["--input", str(img_dir), "--db", str(db_file), "--limit", "0"]) == 1
+
+    # Verify --no-preprocess and --preprocess-stage flags propagate cleanly
+    seen_flags: list[tuple[bool, str | None]] = []
+
+    def _capture_flags(
+        _self: OCREngine,
+        image_path: Path | str,
+        *,
+        preprocess: bool = True,
+        preprocess_stage: str | None = None,
+    ) -> OCRResult:
+        seen_flags.append((preprocess, preprocess_stage))
+        return OCRResult(
+            text="STARBUCKS COFFEE\nDate: 2026-10-02\nTOTAL: $15.39",
+            confidence=91.0,
+        )
+
+    monkeypatch.setattr(OCREngine, "recognize_file", _capture_flags)
+    flags_db = tmp_path / "flags_cli.db"
+    assert (
+        pipeline_main(
+            [
+                "--input",
+                str(img_a),
+                "--db",
+                str(flags_db),
+                "--no-preprocess",
+                "--preprocess-stage",
+                "thresholded",
+            ]
+        )
+        == 0
+    )
+    assert seen_flags == [(False, "thresholded")]
+
+
+def test_pipeline_orphan_prevention_on_validation_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify failed Invoice domain validation leaves no orphan vendor/category rows."""
+    import main as main_mod
+
+    img = save_image(np.full((60, 120, 3), 245, dtype=np.uint8), tmp_path / "bad_date.png")
+    monkeypatch.setattr(
+        OCREngine,
+        "recognize_file",
+        lambda _self, _p, **_kw: OCRResult(text="ORPHAN CORP", confidence=90.0),
+    )
+    monkeypatch.setattr(
+        main_mod,
+        "extract_invoice_fields",
+        lambda _text: ExtractedInvoice(
+            vendor="ORPHAN CORP",
+            invoice_date="2026-02-30",
+            total=10.0,
+        ),
+    )
+
+    with DatabaseManager(db_path=":memory:") as mem_db:
+        pipeline = InvoicePipeline(
+            db_manager=mem_db,
+            category_classifier=lambda _ext: "ephemeral_category",
+        )
+        res = pipeline.process_image(img)
+        assert res.success is False
+        assert "invoice_date" in (res.error or "").lower()
+        assert mem_db.list_vendors() == []
+        assert mem_db.get_category_by_name("ephemeral_category") is None
+        assert mem_db.list_invoices() == []
+
+
+def test_pipeline_real_ocr_batch_with_corrupt_tiny_and_blank_images(tmp_path: Path) -> None:
+    """End-to-end unmocked batch isolation with real valid, corrupt, tiny, and blank images."""
+    if resolve_tesseract_cmd() is None:
+        pytest.skip("Tesseract OCR binary not available in test environment.")
+
+    batch_dir = tmp_path / "real_batch"
+    batch_dir.mkdir()
+    (batch_dir / "01_valid.png").write_bytes((IMAGES_DIR / "receipt_01.png").read_bytes())
+    (batch_dir / "02_corrupt.png").write_bytes(b"\x89PNG\r\n\x1a\ncorrupt_bytes")
+    save_image(np.full((5, 5, 3), 255, dtype=np.uint8), batch_dir / "03_tiny.png")
+    save_image(np.full((200, 200, 3), 255, dtype=np.uint8), batch_dir / "04_blank.png")
+
+    db_file = tmp_path / "real_batch.db"
+    pipeline = InvoicePipeline(db_path=db_file)
+    summary = pipeline.process_directory(batch_dir)
+
+    assert summary.total_files == 4
+    assert summary.succeeded == 1
+    assert summary.failed == 3
+    by_name = {Path(r.image_path).name: r for r in summary.results}
+    assert by_name["01_valid.png"].success is True
+    assert by_name["01_valid.png"].vendor == "STARBUCKS COFFEE"
+    assert by_name["02_corrupt.png"].success is False
+    assert by_name["03_tiny.png"].success is False
+    assert by_name["04_blank.png"].success is False
+    assert len(DatabaseManager(db_path=db_file).list_invoices()) == 1
