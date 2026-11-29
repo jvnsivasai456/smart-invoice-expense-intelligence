@@ -15,6 +15,7 @@ DATA_DIR: Path = BASE_DIR / "data"
 IMAGES_DIR: Path = DATA_DIR / "images"
 LABELS_DIR: Path = DATA_DIR / "labels"
 SAMPLES_DIR: Path = DATA_DIR / "samples"
+CHARTS_DIR: Path = DATA_DIR / "charts"
 NLTK_DATA_DIR: Path = DATA_DIR / "nltk_data"
 DB_DIR: Path = BASE_DIR / "db"
 ML_DIR: Path = BASE_DIR / "ml"
@@ -40,6 +41,13 @@ SUPPORTED_IMAGE_SUFFIXES: tuple[str, ...] = (".png", ".jpg", ".jpeg", ".bmp", ".
 OCR_MIN_CONFIDENCE: float = 50.0
 ANOMALY_ZSCORE_THRESHOLD: float = 2.5
 ANOMALY_IQR_MULTIPLIER: float = 1.5
+
+# EDA defaults
+EDA_TOP_VENDORS_N: int = 10
+EDA_CHART_DPI: int = 150
+EDA_FIGURE_SIZE: tuple[float, float] = (10.0, 6.0)
+EDA_DEFAULT_VENDOR: str = "UNKNOWN"
+EDA_DEFAULT_CATEGORY: str = "other"
 
 # OpenCV preprocessing configuration
 PREPROCESS_MIN_DIMENSION: int = 20
@@ -160,7 +168,7 @@ LOG_FORMAT: str = "%(asctime)s | %(levelname)s | %(name)s | %(message)s"
 
 def ensure_directories() -> None:
     """Create required runtime data directories if they do not already exist."""
-    for directory in (DATA_DIR, IMAGES_DIR, LABELS_DIR, SAMPLES_DIR, MODELS_DIR):
+    for directory in (DATA_DIR, IMAGES_DIR, LABELS_DIR, SAMPLES_DIR, CHARTS_DIR, MODELS_DIR):
         directory.mkdir(parents=True, exist_ok=True)
 
 
