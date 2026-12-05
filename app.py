@@ -849,7 +849,7 @@ def _inject_editorial_theme(
         <style>
         /* App canvas & spacing */
         .block-container {{
-            padding-top: 1.25rem;
+            padding-top: 4.25rem;
             padding-bottom: 2.5rem;
             max-width: 1280px;
         }}
