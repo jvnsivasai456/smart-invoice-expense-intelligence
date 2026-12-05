@@ -593,7 +593,7 @@ def _render_analytics_tab(
     k3.metric("Average Invoice", _format_money(avg_spend, display_currency, usd_to_inr))
     k4.metric("Flagged Anomalies", str(anomaly_count))
 
-    x_palette = ["#3B6E9C", "#2E8B6E", "#B84A73", "#C29B2B", "#6353A6"]
+    x_palette = ["#5B8EC9", "#4FA396", "#7AAAD8", "#6C8EAD", "#8FBCE6"]
     cat_agg = (
         filtered.groupby("category_name", as_index=False)
         .agg(spend=("display_total", "sum"), invoices=("invoice_id", "count"))
@@ -660,10 +660,10 @@ def _render_analytics_tab(
             trend_chart = (
                 alt.Chart(time_agg)
                 .mark_area(
-                    line={"color": "#3B6E9C", "strokeWidth": 2.2},
-                    color="#3B6E9C",
-                    opacity=0.16,
-                    point={"color": "#3B6E9C", "size": 50},
+                    line={"color": "#5B8EC9", "strokeWidth": 2.2},
+                    color="#9BC2EA",
+                    opacity=0.32,
+                    point={"color": "#4A7BB5", "size": 50},
                 )
                 .encode(
                     x=alt.X("date_str:T", title="Invoice Date"),
@@ -689,7 +689,7 @@ def _render_analytics_tab(
             )
             vend_chart = (
                 alt.Chart(vend_agg)
-                .mark_bar(cornerRadiusTopRight=6, cornerRadiusBottomRight=6, color="#3B6E9C")
+                .mark_bar(cornerRadiusTopRight=6, cornerRadiusBottomRight=6, color="#6A9CD4")
                 .encode(
                     x=alt.X("spend:Q", title=f"Spend ({symbol})"),
                     y=alt.Y("vendor_name:N", sort="-x", title="Vendor"),
@@ -847,7 +847,7 @@ def _inject_editorial_theme(
     st.markdown(
         f"""
         <style>
-        /* X White Canvas & Spacing */
+        /* Light Blue Canvas & Spacing */
         .block-container {{
             padding-top: 4.25rem;
             padding-bottom: 2.5rem;
@@ -856,14 +856,14 @@ def _inject_editorial_theme(
         #MainMenu {{ visibility: hidden; }}
         footer {{ visibility: hidden; }}
         section[data-testid="stSidebar"] {{
-            background-color: #FFFFFF;
-            border-right: 1px solid #EFF3F4;
+            background-color: #EBF3FB;
+            border-right: 1px solid #D6E4F0;
         }}
 
-        /* X White Top App Bar */
+        /* Light Blue Top App Bar */
         .x-topbar {{
             background: #FFFFFF;
-            border: 1px solid #EFF3F4;
+            border: 1px solid #D6E4F0;
             border-radius: 16px;
             padding: 0.95rem 1.35rem;
             margin-bottom: 1rem;
@@ -871,7 +871,7 @@ def _inject_editorial_theme(
             align-items: center;
             justify-content: space-between;
             gap: 1rem;
-            box-shadow: 0 1px 4px rgba(15, 20, 25, 0.04);
+            box-shadow: 0 2px 8px rgba(74, 123, 181, 0.06);
         }}
         .x-brand {{
             display: flex;
@@ -882,7 +882,7 @@ def _inject_editorial_theme(
             width: 42px;
             height: 42px;
             border-radius: 9999px;
-            background: #0F1419;
+            background: linear-gradient(135deg, #6A9CD4 0%, #4A7BB5 100%);
             color: #FFFFFF;
             display: flex;
             align-items: center;
@@ -897,7 +897,7 @@ def _inject_editorial_theme(
             gap: 0.4rem;
         }}
         .x-title {{
-            color: #0F1419;
+            color: #13293D;
             font-size: 1.3rem;
             font-weight: 800;
             margin: 0;
@@ -911,13 +911,13 @@ def _inject_editorial_theme(
             width: 18px;
             height: 18px;
             border-radius: 9999px;
-            background: #4A7CA8;
+            background: #6A9CD4;
             color: #FFFFFF;
             font-size: 0.7rem;
             font-weight: 800;
         }}
         .x-subtitle {{
-            color: #536471;
+            color: #4D6B88;
             font-size: 0.82rem;
             margin: 0.15rem 0 0 0;
         }}
@@ -931,9 +931,9 @@ def _inject_editorial_theme(
             display: inline-flex;
             align-items: center;
             gap: 0.35rem;
-            background: #EFF4F9;
-            color: #2E5A82;
-            border: 1px solid #D4E1ED;
+            background: #E8F2FC;
+            color: #2E5F94;
+            border: 1px solid #C7DDF4;
             border-radius: 9999px;
             font-size: 0.76rem;
             font-weight: 700;
@@ -941,17 +941,19 @@ def _inject_editorial_theme(
             white-space: nowrap;
         }}
         .x-pill-neutral {{
-            background: #F7F9F9;
-            color: #0F1419;
-            border: 1px solid #EFF3F4;
+            background: #F4F8FD;
+            color: #13293D;
+            border: 1px solid #D6E4F0;
         }}
 
-        /* X-style Horizontal Tab Bar */
+        /* Light Blue Horizontal Tab Bar */
         div[data-testid="stTabs"] div[role="tablist"] {{
             background: #FFFFFF;
-            border-bottom: 1px solid #EFF3F4;
+            border: 1px solid #D6E4F0;
+            border-radius: 12px;
             gap: 0;
             margin-bottom: 1rem;
+            overflow: hidden;
         }}
         div[data-testid="stTabs"] [role="tab"],
         button[data-baseweb="tab"] {{
@@ -960,7 +962,7 @@ def _inject_editorial_theme(
             font-weight: 600 !important;
             font-size: 0.9rem !important;
             padding: 0.7rem 1rem !important;
-            color: #536471 !important;
+            color: #4D6B88 !important;
             border: none !important;
             background: transparent !important;
             border-radius: 0 !important;
@@ -968,55 +970,56 @@ def _inject_editorial_theme(
         }}
         div[data-testid="stTabs"] [role="tab"]:hover,
         button[data-baseweb="tab"]:hover {{
-            background: rgba(15, 20, 25, 0.05) !important;
-            color: #0F1419 !important;
+            background: #EDF4FC !important;
+            color: #13293D !important;
         }}
         div[data-testid="stTabs"] [role="tab"][aria-selected="true"],
         button[data-baseweb="tab"][aria-selected="true"] {{
-            color: #0F1419 !important;
+            color: #1E4E82 !important;
+            background: #F4F8FD !important;
             font-weight: 700 !important;
-            box-shadow: inset 0 -3px 0 #3B6E9C !important;
+            box-shadow: inset 0 -3px 0 #5B8EC9 !important;
         }}
 
-        /* X Feed / KPI Cards */
+        /* Light Blue KPI Cards */
         div[data-testid="stMetric"] {{
             background-color: #FFFFFF;
-            border: 1px solid #EFF3F4;
+            border: 1px solid #D6E4F0;
             border-radius: 16px;
             padding: 0.9rem 1.05rem;
-            box-shadow: 0 1px 3px rgba(15, 20, 25, 0.03);
+            box-shadow: 0 2px 6px rgba(74, 123, 181, 0.05);
         }}
         div[data-testid="stMetric"] label {{
-            color: #536471;
+            color: #4D6B88;
             font-size: 0.75rem;
             font-weight: 700;
             text-transform: uppercase;
             letter-spacing: 0.04em;
         }}
         div[data-testid="stMetricValue"] {{
-            color: #0F1419;
+            color: #13293D;
             font-size: clamp(1.05rem, 1.4vw, 1.45rem);
             font-weight: 800;
         }}
 
-        /* X Card Containers & Pill Buttons */
+        /* Light Blue Card Containers & Pill Buttons */
         div[data-testid="stVerticalBlockBorderWrapper"] {{
             background: #FFFFFF;
-            border-color: #EFF3F4 !important;
+            border-color: #D6E4F0 !important;
             border-radius: 16px !important;
-            box-shadow: 0 1px 3px rgba(15, 20, 25, 0.03);
+            box-shadow: 0 2px 6px rgba(74, 123, 181, 0.05);
         }}
         .stButton > button, .stDownloadButton > button {{
             border-radius: 9999px;
-            border: 1px solid #D2DEE9;
+            border: 1px solid #C5DAF0;
             font-weight: 600;
-            background-color: #EEF4FA;
-            color: #244B6E;
+            background-color: #E8F2FC;
+            color: #1E4E82;
             padding: 0.45rem 1.15rem;
         }}
         .stButton > button:hover, .stDownloadButton > button:hover {{
-            background-color: #3B6E9C;
-            border-color: #3B6E9C;
+            background-color: #5B8EC9;
+            border-color: #5B8EC9;
             color: #FFFFFF;
         }}
         </style>
