@@ -842,12 +842,12 @@ def _inject_editorial_theme(
     invoice_count: int = 0,
     display_currency: str = "INR",
 ) -> None:
-    """Apply X (Twitter) Lights Out dark UI styling with X-blue accents and hairline borders."""
+    """Apply X (Twitter) White Light Mode UI styling with X-blue accents and hairline borders."""
     curr_label = "INR (₹)" if display_currency == "INR" else "USD ($)"
     st.markdown(
         f"""
         <style>
-        /* X Lights Out Canvas & Spacing */
+        /* X White Canvas & Spacing */
         .block-container {{
             padding-top: 4.25rem;
             padding-bottom: 2.5rem;
@@ -856,14 +856,14 @@ def _inject_editorial_theme(
         #MainMenu {{ visibility: hidden; }}
         footer {{ visibility: hidden; }}
         section[data-testid="stSidebar"] {{
-            background-color: #000000;
-            border-right: 1px solid #2F3336;
+            background-color: #FFFFFF;
+            border-right: 1px solid #EFF3F4;
         }}
 
-        /* X Top App Bar */
+        /* X White Top App Bar */
         .x-topbar {{
-            background: rgba(0, 0, 0, 0.85);
-            border: 1px solid #2F3336;
+            background: #FFFFFF;
+            border: 1px solid #EFF3F4;
             border-radius: 16px;
             padding: 0.95rem 1.35rem;
             margin-bottom: 1rem;
@@ -871,6 +871,7 @@ def _inject_editorial_theme(
             align-items: center;
             justify-content: space-between;
             gap: 1rem;
+            box-shadow: 0 1px 4px rgba(15, 20, 25, 0.04);
         }}
         .x-brand {{
             display: flex;
@@ -881,9 +882,8 @@ def _inject_editorial_theme(
             width: 42px;
             height: 42px;
             border-radius: 9999px;
-            background: #16181C;
-            border: 1px solid #2F3336;
-            color: #E7E9EA;
+            background: #0F1419;
+            color: #FFFFFF;
             display: flex;
             align-items: center;
             justify-content: center;
@@ -897,7 +897,7 @@ def _inject_editorial_theme(
             gap: 0.4rem;
         }}
         .x-title {{
-            color: #E7E9EA;
+            color: #0F1419;
             font-size: 1.3rem;
             font-weight: 800;
             margin: 0;
@@ -917,7 +917,7 @@ def _inject_editorial_theme(
             font-weight: 800;
         }}
         .x-subtitle {{
-            color: #71767B;
+            color: #536471;
             font-size: 0.82rem;
             margin: 0.15rem 0 0 0;
         }}
@@ -931,9 +931,9 @@ def _inject_editorial_theme(
             display: inline-flex;
             align-items: center;
             gap: 0.35rem;
-            background: rgba(29, 155, 240, 0.12);
+            background: rgba(29, 155, 240, 0.1);
             color: #1D9BF0;
-            border: 1px solid rgba(29, 155, 240, 0.35);
+            border: 1px solid rgba(29, 155, 240, 0.25);
             border-radius: 9999px;
             font-size: 0.76rem;
             font-weight: 700;
@@ -941,15 +941,15 @@ def _inject_editorial_theme(
             white-space: nowrap;
         }}
         .x-pill-neutral {{
-            background: #16181C;
-            color: #E7E9EA;
-            border: 1px solid #2F3336;
+            background: #F7F9F9;
+            color: #0F1419;
+            border: 1px solid #EFF3F4;
         }}
 
         /* X-style Horizontal Tab Bar */
         div[data-testid="stTabs"] div[role="tablist"] {{
-            background: #000000;
-            border-bottom: 1px solid #2F3336;
+            background: #FFFFFF;
+            border-bottom: 1px solid #EFF3F4;
             gap: 0;
             margin-bottom: 1rem;
         }}
@@ -960,7 +960,7 @@ def _inject_editorial_theme(
             font-weight: 600 !important;
             font-size: 0.9rem !important;
             padding: 0.7rem 1rem !important;
-            color: #71767B !important;
+            color: #536471 !important;
             border: none !important;
             background: transparent !important;
             border-radius: 0 !important;
@@ -968,45 +968,47 @@ def _inject_editorial_theme(
         }}
         div[data-testid="stTabs"] [role="tab"]:hover,
         button[data-baseweb="tab"]:hover {{
-            background: rgba(231, 233, 234, 0.08) !important;
-            color: #E7E9EA !important;
+            background: rgba(15, 20, 25, 0.05) !important;
+            color: #0F1419 !important;
         }}
         div[data-testid="stTabs"] [role="tab"][aria-selected="true"],
         button[data-baseweb="tab"][aria-selected="true"] {{
-            color: #E7E9EA !important;
+            color: #0F1419 !important;
             font-weight: 700 !important;
             box-shadow: inset 0 -3px 0 #1D9BF0 !important;
         }}
 
         /* X Feed / KPI Cards */
         div[data-testid="stMetric"] {{
-            background-color: #16181C;
-            border: 1px solid #2F3336;
+            background-color: #FFFFFF;
+            border: 1px solid #EFF3F4;
             border-radius: 16px;
             padding: 0.9rem 1.05rem;
+            box-shadow: 0 1px 3px rgba(15, 20, 25, 0.03);
         }}
         div[data-testid="stMetric"] label {{
-            color: #71767B;
+            color: #536471;
             font-size: 0.75rem;
             font-weight: 700;
             text-transform: uppercase;
             letter-spacing: 0.04em;
         }}
         div[data-testid="stMetricValue"] {{
-            color: #E7E9EA;
+            color: #0F1419;
             font-size: clamp(1.05rem, 1.4vw, 1.45rem);
             font-weight: 800;
         }}
 
         /* X Card Containers & Pill Buttons */
         div[data-testid="stVerticalBlockBorderWrapper"] {{
-            background: #16181C;
-            border-color: #2F3336 !important;
+            background: #FFFFFF;
+            border-color: #EFF3F4 !important;
             border-radius: 16px !important;
+            box-shadow: 0 1px 3px rgba(15, 20, 25, 0.03);
         }}
         .stButton > button, .stDownloadButton > button {{
             border-radius: 9999px;
-            border: 1px solid #2F3336;
+            border: none;
             font-weight: 700;
             background-color: #1D9BF0;
             color: #FFFFFF;
@@ -1014,7 +1016,6 @@ def _inject_editorial_theme(
         }}
         .stButton > button:hover, .stDownloadButton > button:hover {{
             background-color: #1A8CD8;
-            border-color: #1A8CD8;
             color: #FFFFFF;
         }}
         </style>
