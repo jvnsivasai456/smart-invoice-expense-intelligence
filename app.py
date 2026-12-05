@@ -513,6 +513,7 @@ def _render_analytics_tab(
     snapshot: dict[str, Any],
     display_currency: str = "INR",
     usd_to_inr: float = DEFAULT_USD_TO_INR,
+    live_anomaly_count: int | None = None,
 ) -> None:
     """Render Tab 2: Interactive Filters, KPIs, Altair Charts, and Exportable Table."""
     st.subheader("Interactive Expense Analytics")
@@ -579,7 +580,12 @@ def _render_analytics_tab(
 
     total_spend = float(filtered["total"].sum())
     avg_spend = float(filtered["total"].mean())
-    anomaly_count = int(filtered["is_anomaly_bool"].sum())
+    persisted_anomalies = int(filtered["is_anomaly_bool"].sum())
+    anomaly_count = (
+        live_anomaly_count
+        if (persisted_anomalies == 0 and live_anomaly_count is not None and len(filtered) == len(work_df))
+        else persisted_anomalies
+    )
 
     k1, k2, k3, k4 = st.columns(4)
     k1.metric("Total Spend", _format_money(total_spend, display_currency, usd_to_inr))
@@ -587,6 +593,7 @@ def _render_analytics_tab(
     k3.metric("Average Invoice", _format_money(avg_spend, display_currency, usd_to_inr))
     k4.metric("Flagged Anomalies", str(anomaly_count))
 
+    editorial_palette = ["#059669", "#0D9488", "#D97706", "#475569", "#65A30D"]
     cat_agg = (
         filtered.groupby("category_name", as_index=False)
         .agg(spend=("display_total", "sum"), invoices=("invoice_id", "count"))
@@ -601,7 +608,11 @@ def _render_analytics_tab(
             .encode(
                 x=alt.X("spend:Q", title=f"Total Spend ({symbol})"),
                 y=alt.Y("category_name:N", sort="-x", title="Category"),
-                color=alt.Color("category_name:N", legend=None),
+                color=alt.Color(
+                    "category_name:N",
+                    scale=alt.Scale(range=editorial_palette),
+                    legend=None,
+                ),
                 tooltip=[
                     alt.Tooltip("category_name:N", title="Category"),
                     alt.Tooltip("spend:Q", title=f"Spend ({symbol})", format=",.2f"),
@@ -616,10 +627,14 @@ def _render_analytics_tab(
         st.markdown("**Category Share**")
         cat_donut = (
             alt.Chart(cat_agg)
-            .mark_arc(innerRadius=55, outerRadius=110)
+            .mark_arc(innerRadius=58, outerRadius=112)
             .encode(
                 theta=alt.Theta("spend:Q"),
-                color=alt.Color("category_name:N", title="Category"),
+                color=alt.Color(
+                    "category_name:N",
+                    scale=alt.Scale(range=editorial_palette),
+                    title="Category",
+                ),
                 tooltip=[
                     alt.Tooltip("category_name:N", title="Category"),
                     alt.Tooltip("spend:Q", title=f"Spend ({symbol})", format=",.2f"),
@@ -641,7 +656,12 @@ def _render_analytics_tab(
         )
         trend_chart = (
             alt.Chart(time_agg)
-            .mark_area(line={"color": "#2563eb"}, color="#93c5fd", opacity=0.45, point=True)
+            .mark_area(
+                line={"color": "#059669", "strokeWidth": 2.5},
+                color="#A7F3D0",
+                opacity=0.45,
+                point={"color": "#047857", "size": 55},
+            )
             .encode(
                 x=alt.X("date_str:T", title="Invoice Date"),
                 y=alt.Y("spend:Q", title=f"Spend ({symbol})"),
@@ -665,7 +685,7 @@ def _render_analytics_tab(
         )
         vend_chart = (
             alt.Chart(vend_agg)
-            .mark_bar(cornerRadiusTopRight=6, cornerRadiusBottomRight=6, color="#0ea5e9")
+            .mark_bar(cornerRadiusTopRight=6, cornerRadiusBottomRight=6, color="#0D9488")
             .encode(
                 x=alt.X("spend:Q", title=f"Spend ({symbol})"),
                 y=alt.Y("vendor_name:N", sort="-x", title="Vendor"),
@@ -814,7 +834,94 @@ def _render_chatbot_tab(
             st.markdown(msg["content"])
 
 
-def _render_sidebar(db: DatabaseManager, snapshot: dict[str, Any]) -> tuple[str, float]:
+def _inject_editorial_theme() -> None:
+    """Apply Warm Editorial / SaaS styling with rounded cards and emerald accents."""
+    st.markdown(
+        """
+        <style>
+        .editorial-hero {
+            background: linear-gradient(135deg, #FFFFFF 0%, #F7F4EE 100%);
+            border: 1px solid #E5E0D8;
+            border-radius: 16px;
+            padding: 1.25rem 1.5rem;
+            margin-bottom: 1rem;
+            box-shadow: 0 2px 8px rgba(30, 41, 59, 0.04);
+        }
+        .editorial-badge {
+            display: inline-block;
+            background: #ECFDF5;
+            color: #047857;
+            border: 1px solid #A7F3D0;
+            border-radius: 999px;
+            font-size: 0.72rem;
+            font-weight: 600;
+            letter-spacing: 0.06em;
+            padding: 0.2rem 0.65rem;
+            margin-bottom: 0.5rem;
+        }
+        .editorial-title {
+            color: #0F172A;
+            font-size: 1.75rem;
+            font-weight: 700;
+            margin: 0 0 0.25rem 0;
+            line-height: 1.2;
+        }
+        .editorial-subtitle {
+            color: #475569;
+            font-size: 0.92rem;
+            margin: 0;
+        }
+        div[data-testid="stMetric"] {
+            background-color: #FFFFFF;
+            border: 1px solid #E5E0D8;
+            border-radius: 14px;
+            padding: 0.85rem 1rem;
+            box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+        }
+        div[data-testid="stMetric"] label {
+            color: #64748B;
+            font-size: 0.78rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+        }
+        div[data-testid="stMetricValue"] {
+            color: #0F172A;
+            font-size: clamp(1.05rem, 1.4vw, 1.45rem);
+            font-weight: 700;
+        }
+        button[data-baseweb="tab"] {
+            border-radius: 10px 10px 0 0;
+            font-weight: 600;
+            padding: 0.5rem 1rem;
+        }
+        button[data-baseweb="tab"][aria-selected="true"] {
+            color: #059669;
+        }
+        .stButton > button {
+            border-radius: 10px;
+            border: 1px solid #D6D0C4;
+            font-weight: 500;
+        }
+        .stButton > button:hover {
+            border-color: #059669;
+            color: #059669;
+        }
+        </style>
+        <div class="editorial-hero">
+            <div class="editorial-badge">DOCUMENT & EXPENSE INTELLIGENCE</div>
+            <h1 class="editorial-title">Smart Invoice & Expense Intelligence System</h1>
+            <p class="editorial-subtitle">
+                OpenCV Preprocessing &bull; Tesseract OCR &bull; NLTK Extraction &bull;
+                TF-IDF + Logistic Regression &bull; SciPy Anomaly Auditing &bull; SQLite
+            </p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+def _render_sidebar(db: DatabaseManager, snapshot: dict[str, Any]) -> tuple[str, float, int]:
     """Render sidebar KPIs, currency selector, demo controls, and architecture summary."""
     with st.sidebar:
         st.header("System Controls")
@@ -876,7 +983,7 @@ def _render_sidebar(db: DatabaseManager, snapshot: dict[str, Any]) -> tuple[str,
             "Pipeline: OpenCV -> Tesseract OCR -> NLTK Extraction -> "
             "TF-IDF/LogReg -> SciPy Anomalies -> SQLite"
         )
-    return display_currency, float(usd_to_inr)
+    return display_currency, float(usd_to_inr), anomaly_count
 
 
 def main() -> None:
@@ -887,16 +994,14 @@ def main() -> None:
         layout="wide",
     )
     _ensure_nltk_resources()
-
-    st.title("Smart Invoice & Expense Intelligence System")
-    st.caption("OpenCV + Tesseract OCR + NLTK + TF-IDF/LogReg + SciPy + SQLite")
+    _inject_editorial_theme()
 
     db = get_db_manager(DB_PATH)
     if not db.get_invoices_with_details() and not st.session_state.get("demo_cleared", False):
         seed_demo_database(db)
 
     snapshot = load_dashboard_snapshot(db)
-    display_currency, usd_to_inr = _render_sidebar(db, snapshot)
+    display_currency, usd_to_inr, live_anomaly_count = _render_sidebar(db, snapshot)
 
     tab1, tab2, tab3, tab4 = st.tabs([
         "Receipt Upload & Extract",
@@ -907,7 +1012,12 @@ def main() -> None:
     with tab1:
         _render_upload_tab(db, snapshot["trie"])
     with tab2:
-        _render_analytics_tab(snapshot, display_currency=display_currency, usd_to_inr=usd_to_inr)
+        _render_analytics_tab(
+            snapshot,
+            display_currency=display_currency,
+            usd_to_inr=usd_to_inr,
+            live_anomaly_count=live_anomaly_count,
+        )
     with tab3:
         _render_anomalies_tab(db, snapshot, display_currency=display_currency, usd_to_inr=usd_to_inr)
     with tab4:
