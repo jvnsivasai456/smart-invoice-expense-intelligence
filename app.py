@@ -593,7 +593,7 @@ def _render_analytics_tab(
     k3.metric("Average Invoice", _format_money(avg_spend, display_currency, usd_to_inr))
     k4.metric("Flagged Anomalies", str(anomaly_count))
 
-    x_palette = ["#5B8EC9", "#4FA396", "#7AAAD8", "#6C8EAD", "#8FBCE6"]
+    fintech_palette = ["#3B5BDB", "#059669", "#0EA5E9", "#D97706", "#64748B"]
     cat_agg = (
         filtered.groupby("category_name", as_index=False)
         .agg(spend=("display_total", "sum"), invoices=("invoice_id", "count"))
@@ -605,13 +605,13 @@ def _render_analytics_tab(
             st.markdown(f"**Spend by Category ({symbol})**")
             cat_bar = (
                 alt.Chart(cat_agg)
-                .mark_bar(cornerRadiusTopRight=6, cornerRadiusBottomRight=6)
+                .mark_bar(cornerRadiusTopRight=5, cornerRadiusBottomRight=5)
                 .encode(
                     x=alt.X("spend:Q", title=f"Total Spend ({symbol})"),
                     y=alt.Y("category_name:N", sort="-x", title="Category"),
                     color=alt.Color(
                         "category_name:N",
-                        scale=alt.Scale(range=x_palette),
+                        scale=alt.Scale(range=fintech_palette),
                         legend=None,
                     ),
                     tooltip=[
@@ -634,7 +634,7 @@ def _render_analytics_tab(
                     theta=alt.Theta("spend:Q"),
                     color=alt.Color(
                         "category_name:N",
-                        scale=alt.Scale(range=x_palette),
+                        scale=alt.Scale(range=fintech_palette),
                         title="Category",
                     ),
                     tooltip=[
@@ -660,10 +660,10 @@ def _render_analytics_tab(
             trend_chart = (
                 alt.Chart(time_agg)
                 .mark_area(
-                    line={"color": "#5B8EC9", "strokeWidth": 2.2},
-                    color="#9BC2EA",
-                    opacity=0.32,
-                    point={"color": "#4A7BB5", "size": 50},
+                    line={"color": "#3B5BDB", "strokeWidth": 2.2},
+                    color="#DBEAFE",
+                    opacity=0.45,
+                    point={"color": "#3B5BDB", "size": 50},
                 )
                 .encode(
                     x=alt.X("date_str:T", title="Invoice Date"),
@@ -689,7 +689,7 @@ def _render_analytics_tab(
             )
             vend_chart = (
                 alt.Chart(vend_agg)
-                .mark_bar(cornerRadiusTopRight=6, cornerRadiusBottomRight=6, color="#6A9CD4")
+                .mark_bar(cornerRadiusTopRight=5, cornerRadiusBottomRight=5, color="#334155")
                 .encode(
                     x=alt.X("spend:Q", title=f"Spend ({symbol})"),
                     y=alt.Y("vendor_name:N", sort="-x", title="Vendor"),
@@ -810,7 +810,6 @@ def _render_chatbot_tab(
     if "chat_history" not in st.session_state:
         st.session_state["chat_history"] = []
 
-    quick_cols = st.columns(4)
     presets = [
         "How much did I spend on travel in October?",
         "Top 5 vendors",
@@ -818,8 +817,11 @@ def _render_chatbot_tab(
         "Monthly spending summary",
     ]
     selected_prompt: str | None = None
+    row1 = st.columns(2)
+    row2 = st.columns(2)
+    chip_slots = [row1[0], row1[1], row2[0], row2[1]]
     for idx, label in enumerate(presets):
-        if quick_cols[idx].button(label):
+        if chip_slots[idx].button(label, use_container_width=True):
             selected_prompt = label
 
     user_prompt = st.chat_input("Ask about spending, categories, vendors, or anomalies...")
@@ -842,203 +844,202 @@ def _inject_editorial_theme(
     invoice_count: int = 0,
     display_currency: str = "INR",
 ) -> None:
-    """Apply X (Twitter) White Light Mode UI styling with X-blue accents and hairline borders."""
+    """Apply Modern Fintech Workspace (Ramp / Brex / Stripe style) UI styling."""
     curr_label = "INR (₹)" if display_currency == "INR" else "USD ($)"
     st.markdown(
         f"""
         <style>
-        /* Light Blue Canvas & Spacing */
+        /* Fintech Canvas & Spacing */
         .block-container {{
             padding-top: 4.25rem;
             padding-bottom: 2.5rem;
-            max-width: 1200px;
+            max-width: 1240px;
         }}
         #MainMenu {{ visibility: hidden; }}
         footer {{ visibility: hidden; }}
         section[data-testid="stSidebar"] {{
-            background-color: #EBF3FB;
-            border-right: 1px solid #D6E4F0;
+            background-color: #FFFFFF;
+            border-right: 1px solid #E2E8F0;
         }}
 
-        /* Light Blue Top App Bar */
-        .x-topbar {{
+        /* Fintech Top App Bar */
+        .fintech-topbar {{
             background: #FFFFFF;
-            border: 1px solid #D6E4F0;
-            border-radius: 16px;
+            border: 1px solid #E2E8F0;
+            border-radius: 14px;
             padding: 0.95rem 1.35rem;
             margin-bottom: 1rem;
             display: flex;
             align-items: center;
             justify-content: space-between;
             gap: 1rem;
-            box-shadow: 0 2px 8px rgba(74, 123, 181, 0.06);
+            box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
         }}
-        .x-brand {{
+        .fintech-brand {{
             display: flex;
             align-items: center;
             gap: 0.85rem;
         }}
-        .x-logo {{
-            width: 42px;
-            height: 42px;
-            border-radius: 9999px;
-            background: linear-gradient(135deg, #6A9CD4 0%, #4A7BB5 100%);
+        .fintech-logo {{
+            width: 40px;
+            height: 40px;
+            border-radius: 10px;
+            background: #3B5BDB;
             color: #FFFFFF;
             display: flex;
             align-items: center;
             justify-content: center;
-            font-size: 1.25rem;
+            font-size: 1.2rem;
             font-weight: 800;
             flex-shrink: 0;
         }}
-        .x-title-row {{
-            display: flex;
-            align-items: center;
-            gap: 0.4rem;
-        }}
-        .x-title {{
-            color: #13293D;
-            font-size: 1.3rem;
-            font-weight: 800;
+        .fintech-title {{
+            color: #0F172A;
+            font-size: 1.28rem;
+            font-weight: 700;
             margin: 0;
             line-height: 1.2;
-            letter-spacing: -0.02em;
+            letter-spacing: -0.015em;
         }}
-        .x-verified {{
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            width: 18px;
-            height: 18px;
-            border-radius: 9999px;
-            background: #6A9CD4;
-            color: #FFFFFF;
-            font-size: 0.7rem;
-            font-weight: 800;
-        }}
-        .x-subtitle {{
-            color: #4D6B88;
+        .fintech-subtitle {{
+            color: #64748B;
             font-size: 0.82rem;
             margin: 0.15rem 0 0 0;
         }}
-        .x-status-group {{
+        .fintech-status-group {{
             display: flex;
             align-items: center;
             gap: 0.5rem;
             flex-wrap: wrap;
         }}
-        .x-pill {{
+        .fintech-pill-live {{
             display: inline-flex;
             align-items: center;
             gap: 0.35rem;
-            background: #E8F2FC;
-            color: #2E5F94;
-            border: 1px solid #C7DDF4;
+            background: #ECFDF5;
+            color: #047857;
+            border: 1px solid #A7F3D0;
             border-radius: 9999px;
-            font-size: 0.76rem;
-            font-weight: 700;
-            padding: 0.3rem 0.8rem;
+            font-size: 0.75rem;
+            font-weight: 600;
+            padding: 0.28rem 0.75rem;
             white-space: nowrap;
         }}
-        .x-pill-neutral {{
-            background: #F4F8FD;
-            color: #13293D;
-            border: 1px solid #D6E4F0;
+        .fintech-pill-neutral {{
+            display: inline-flex;
+            align-items: center;
+            background: #F1F5F9;
+            color: #1E293B;
+            border: 1px solid #E2E8F0;
+            border-radius: 9999px;
+            font-size: 0.75rem;
+            font-weight: 600;
+            padding: 0.28rem 0.75rem;
+            white-space: nowrap;
         }}
 
-        /* Light Blue Horizontal Tab Bar */
+        /* Clean Fintech Tab Bar (no text truncation) */
         div[data-testid="stTabs"] div[role="tablist"] {{
             background: #FFFFFF;
-            border: 1px solid #D6E4F0;
+            border: 1px solid #E2E8F0;
             border-radius: 12px;
-            gap: 0;
+            padding: 4px;
+            gap: 4px;
             margin-bottom: 1rem;
-            overflow: hidden;
         }}
         div[data-testid="stTabs"] [role="tab"],
         button[data-baseweb="tab"] {{
-            flex: 1 1 0;
-            justify-content: center;
+            border-radius: 8px !important;
             font-weight: 600 !important;
-            font-size: 0.9rem !important;
-            padding: 0.7rem 1rem !important;
-            color: #4D6B88 !important;
+            font-size: 0.88rem !important;
+            padding: 0.5rem 1.05rem !important;
+            color: #64748B !important;
             border: none !important;
             background: transparent !important;
-            border-radius: 0 !important;
+            white-space: nowrap !important;
             transition: background 0.15s ease, color 0.15s ease;
         }}
         div[data-testid="stTabs"] [role="tab"]:hover,
         button[data-baseweb="tab"]:hover {{
-            background: #EDF4FC !important;
-            color: #13293D !important;
+            background: #F1F5F9 !important;
+            color: #0F172A !important;
         }}
         div[data-testid="stTabs"] [role="tab"][aria-selected="true"],
         button[data-baseweb="tab"][aria-selected="true"] {{
-            color: #1E4E82 !important;
-            background: #F4F8FD !important;
+            background: #EEF2FF !important;
+            color: #3B5BDB !important;
             font-weight: 700 !important;
-            box-shadow: inset 0 -3px 0 #5B8EC9 !important;
+            box-shadow: none !important;
         }}
 
-        /* Light Blue KPI Cards */
+        /* Fintech KPI Cards with tabular numerals */
         div[data-testid="stMetric"] {{
             background-color: #FFFFFF;
-            border: 1px solid #D6E4F0;
-            border-radius: 16px;
+            border: 1px solid #E2E8F0;
+            border-radius: 14px;
             padding: 0.9rem 1.05rem;
-            box-shadow: 0 2px 6px rgba(74, 123, 181, 0.05);
+            box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
         }}
         div[data-testid="stMetric"] label {{
-            color: #4D6B88;
-            font-size: 0.75rem;
-            font-weight: 700;
+            color: #64748B;
+            font-size: 0.74rem;
+            font-weight: 600;
             text-transform: uppercase;
             letter-spacing: 0.04em;
         }}
         div[data-testid="stMetricValue"] {{
-            color: #13293D;
+            color: #0F172A;
             font-size: clamp(1.05rem, 1.4vw, 1.45rem);
-            font-weight: 800;
+            font-weight: 700;
+            font-variant-numeric: tabular-nums;
         }}
 
-        /* Light Blue Card Containers & Pill Buttons */
+        /* Card Containers & Restrained Buttons */
         div[data-testid="stVerticalBlockBorderWrapper"] {{
             background: #FFFFFF;
-            border-color: #D6E4F0 !important;
-            border-radius: 16px !important;
-            box-shadow: 0 2px 6px rgba(74, 123, 181, 0.05);
+            border-color: #E2E8F0 !important;
+            border-radius: 14px !important;
+            box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
         }}
         .stButton > button, .stDownloadButton > button {{
-            border-radius: 9999px;
-            border: 1px solid #C5DAF0;
+            border-radius: 8px;
+            border: 1px solid #CBD5E1;
             font-weight: 600;
-            background-color: #E8F2FC;
-            color: #1E4E82;
-            padding: 0.45rem 1.15rem;
+            background-color: #FFFFFF;
+            color: #1E293B;
+            padding: 0.45rem 1rem;
         }}
         .stButton > button:hover, .stDownloadButton > button:hover {{
-            background-color: #5B8EC9;
-            border-color: #5B8EC9;
+            background-color: #EEF2FF;
+            border-color: #3B5BDB;
+            color: #3B5BDB;
+        }}
+        div[data-testid="stFormSubmitButton"] > button {{
+            background-color: #3B5BDB;
+            border-color: #3B5BDB;
+            color: #FFFFFF;
+            border-radius: 8px;
+            font-weight: 600;
+        }}
+        div[data-testid="stFormSubmitButton"] > button:hover {{
+            background-color: #364FC7;
+            border-color: #364FC7;
             color: #FFFFFF;
         }}
         </style>
-        <div class="x-topbar">
-            <div class="x-brand">
-                <div class="x-logo">𝕏</div>
+        <div class="fintech-topbar">
+            <div class="fintech-brand">
+                <div class="fintech-logo">₹</div>
                 <div>
-                    <div class="x-title-row">
-                        <div class="x-title">Invoice & Expense Intelligence</div>
-                        <span class="x-verified">✓</span>
-                    </div>
-                    <div class="x-subtitle">
-                        @expense_ai &bull; Receipt OCR &bull; ML Categorization &bull; SciPy Anomaly Feed
+                    <div class="fintech-title">Smart Invoice & Expense Intelligence</div>
+                    <div class="fintech-subtitle">
+                        Document OCR &bull; Expense Classification &bull; Statistical Auditing
                     </div>
                 </div>
             </div>
-            <div class="x-status-group">
-                <span class="x-pill">● {invoice_count} Invoices</span>
-                <span class="x-pill x-pill-neutral">{curr_label}</span>
+            <div class="fintech-status-group">
+                <span class="fintech-pill-live">● Active &bull; {invoice_count} Receipts</span>
+                <span class="fintech-pill-neutral">{curr_label}</span>
             </div>
         </div>
         """,
@@ -1132,10 +1133,10 @@ def main() -> None:
     )
 
     tab1, tab2, tab3, tab4 = st.tabs([
-        "Receipt Upload & Extract",
-        "EDA & Charts",
-        "Anomalies & Duplicates",
-        "Chatbot",
+        "Upload Receipt",
+        "Analytics",
+        "Anomalies",
+        "AI Assistant",
     ])
     with tab1:
         _render_upload_tab(db, snapshot["trie"])
