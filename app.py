@@ -927,7 +927,7 @@ def _inject_editorial_theme(
         }}
 
         /* Segmented SaaS Navigation Tabs */
-        div[data-testid="stTabs"] > div[role="tablist"] {{
+        div[data-testid="stTabs"] div[role="tablist"] {{
             background: #EFECE6;
             border: 1px solid #E5E0D8;
             border-radius: 12px;
@@ -935,6 +935,7 @@ def _inject_editorial_theme(
             gap: 4px;
             margin-bottom: 1rem;
         }}
+        div[data-testid="stTabs"] [role="tab"],
         button[data-baseweb="tab"] {{
             border-radius: 9px !important;
             font-weight: 600 !important;
@@ -945,14 +946,13 @@ def _inject_editorial_theme(
             background: transparent !important;
             transition: all 0.15s ease;
         }}
+        div[data-testid="stTabs"] [role="tab"][aria-selected="true"],
         button[data-baseweb="tab"][aria-selected="true"] {{
             background: #FFFFFF !important;
             color: #059669 !important;
             box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08) !important;
         }}
-        div[data-baseweb="tab-highlight"] {{
-            display: none !important;
-        }}
+        div[data-baseweb="tab-highlight"],
         div[data-baseweb="tab-border"] {{
             display: none !important;
         }}
@@ -1002,10 +1002,10 @@ def _inject_editorial_theme(
             <div class="app-brand">
                 <div class="app-logo">₹</div>
                 <div>
-                    <h1 class="app-title">Invoice & Expense Intelligence</h1>
-                    <p class="app-subtitle">
+                    <div class="app-title">Invoice & Expense Intelligence</div>
+                    <div class="app-subtitle">
                         Automated Receipt OCR &bull; ML Categorization &bull; SciPy Anomaly Auditing
-                    </p>
+                    </div>
                 </div>
             </div>
             <div class="app-status-group">
