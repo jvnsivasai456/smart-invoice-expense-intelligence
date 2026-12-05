@@ -9,6 +9,7 @@ Provides four interactive tabs:
 
 from __future__ import annotations
 
+import base64
 from dataclasses import dataclass
 from datetime import date
 import json
@@ -593,7 +594,7 @@ def _render_analytics_tab(
     k3.metric("Average Invoice", _format_money(avg_spend, display_currency, usd_to_inr))
     k4.metric("Flagged Anomalies", str(anomaly_count))
 
-    x_palette = ["#5B8EC9", "#4FA396", "#7AAAD8", "#6C8EAD", "#8FBCE6"]
+    x_palette = ["#14749C", "#4FD1C5", "#0B2545", "#6E7F91", "#2B9EB3"]
     cat_agg = (
         filtered.groupby("category_name", as_index=False)
         .agg(spend=("display_total", "sum"), invoices=("invoice_id", "count"))
@@ -660,10 +661,10 @@ def _render_analytics_tab(
             trend_chart = (
                 alt.Chart(time_agg)
                 .mark_area(
-                    line={"color": "#5B8EC9", "strokeWidth": 2.2},
-                    color="#9BC2EA",
-                    opacity=0.32,
-                    point={"color": "#4A7BB5", "size": 50},
+                    line={"color": "#14749C", "strokeWidth": 2.3},
+                    color="#4FD1C5",
+                    opacity=0.28,
+                    point={"color": "#0B2545", "size": 50},
                 )
                 .encode(
                     x=alt.X("date_str:T", title="Invoice Date"),
@@ -689,7 +690,7 @@ def _render_analytics_tab(
             )
             vend_chart = (
                 alt.Chart(vend_agg)
-                .mark_bar(cornerRadiusTopRight=6, cornerRadiusBottomRight=6, color="#6A9CD4")
+                .mark_bar(cornerRadiusTopRight=6, cornerRadiusBottomRight=6, color="#14749C")
                 .encode(
                     x=alt.X("spend:Q", title=f"Spend ({symbol})"),
                     y=alt.Y("vendor_name:N", sort="-x", title="Vendor"),
@@ -838,16 +839,31 @@ def _render_chatbot_tab(
             st.markdown(msg["content"])
 
 
+def _get_logo_data_uri() -> str | None:
+    """Return base64 data URI for assets/logo.png if present."""
+    logo_path = Path(__file__).resolve().parent / "assets" / "logo.png"
+    if not logo_path.is_file():
+        return None
+    encoded = base64.b64encode(logo_path.read_bytes()).decode("ascii")
+    return f"data:image/png;base64,{encoded}"
+
+
 def _inject_editorial_theme(
     invoice_count: int = 0,
     display_currency: str = "INR",
 ) -> None:
-    """Apply X (Twitter) White Light Mode UI styling with X-blue accents and hairline borders."""
+    """Apply Light Blue + Logo Palette (Navy, Ocean Teal, Aqua, Slate) styling."""
     curr_label = "INR (₹)" if display_currency == "INR" else "USD ($)"
+    logo_uri = _get_logo_data_uri()
+    logo_html = (
+        f'<img src="{logo_uri}" class="x-logo-img" alt="Logo" />'
+        if logo_uri
+        else '<div class="x-logo">₹</div>'
+    )
     st.markdown(
         f"""
         <style>
-        /* Light Blue Canvas & Spacing */
+        /* Logo-Matched Light Blue Canvas & Spacing */
         .block-container {{
             padding-top: 4.25rem;
             padding-bottom: 2.5rem;
@@ -856,33 +872,43 @@ def _inject_editorial_theme(
         #MainMenu {{ visibility: hidden; }}
         footer {{ visibility: hidden; }}
         section[data-testid="stSidebar"] {{
-            background-color: #EBF3FB;
-            border-right: 1px solid #D6E4F0;
+            background-color: #EBF3F8;
+            border-right: 1px solid #D3E2EE;
         }}
 
-        /* Light Blue Top App Bar */
+        /* Top App Bar */
         .x-topbar {{
             background: #FFFFFF;
-            border: 1px solid #D6E4F0;
+            border: 1px solid #D3E2EE;
             border-radius: 16px;
-            padding: 0.95rem 1.35rem;
+            padding: 0.9rem 1.35rem;
             margin-bottom: 1rem;
             display: flex;
             align-items: center;
             justify-content: space-between;
             gap: 1rem;
-            box-shadow: 0 2px 8px rgba(74, 123, 181, 0.06);
+            box-shadow: 0 2px 8px rgba(11, 37, 69, 0.05);
         }}
         .x-brand {{
             display: flex;
             align-items: center;
-            gap: 0.85rem;
+            gap: 0.9rem;
+        }}
+        .x-logo-img {{
+            width: 48px;
+            height: 48px;
+            border-radius: 12px;
+            border: 1px solid #D3E2EE;
+            background: #FFFFFF;
+            object-fit: contain;
+            padding: 3px;
+            flex-shrink: 0;
         }}
         .x-logo {{
-            width: 42px;
-            height: 42px;
-            border-radius: 9999px;
-            background: linear-gradient(135deg, #6A9CD4 0%, #4A7BB5 100%);
+            width: 46px;
+            height: 46px;
+            border-radius: 12px;
+            background: linear-gradient(135deg, #14749C 0%, #0B2545 100%);
             color: #FFFFFF;
             display: flex;
             align-items: center;
@@ -894,10 +920,10 @@ def _inject_editorial_theme(
         .x-title-row {{
             display: flex;
             align-items: center;
-            gap: 0.4rem;
+            gap: 0.45rem;
         }}
         .x-title {{
-            color: #13293D;
+            color: #0B2545;
             font-size: 1.3rem;
             font-weight: 800;
             margin: 0;
@@ -911,13 +937,13 @@ def _inject_editorial_theme(
             width: 18px;
             height: 18px;
             border-radius: 9999px;
-            background: #6A9CD4;
+            background: #14749C;
             color: #FFFFFF;
             font-size: 0.7rem;
             font-weight: 800;
         }}
         .x-subtitle {{
-            color: #4D6B88;
+            color: #5A6D80;
             font-size: 0.82rem;
             margin: 0.15rem 0 0 0;
         }}
@@ -931,9 +957,9 @@ def _inject_editorial_theme(
             display: inline-flex;
             align-items: center;
             gap: 0.35rem;
-            background: #E8F2FC;
-            color: #2E5F94;
-            border: 1px solid #C7DDF4;
+            background: #E6F4F9;
+            color: #0E5A7A;
+            border: 1px solid #BAE0EE;
             border-radius: 9999px;
             font-size: 0.76rem;
             font-weight: 700;
@@ -941,15 +967,15 @@ def _inject_editorial_theme(
             white-space: nowrap;
         }}
         .x-pill-neutral {{
-            background: #F4F8FD;
-            color: #13293D;
-            border: 1px solid #D6E4F0;
+            background: #F4F8FB;
+            color: #0B2545;
+            border: 1px solid #D3E2EE;
         }}
 
-        /* Light Blue Horizontal Tab Bar */
+        /* Horizontal Tab Bar */
         div[data-testid="stTabs"] div[role="tablist"] {{
             background: #FFFFFF;
-            border: 1px solid #D6E4F0;
+            border: 1px solid #D3E2EE;
             border-radius: 12px;
             gap: 0;
             margin-bottom: 1rem;
@@ -962,7 +988,7 @@ def _inject_editorial_theme(
             font-weight: 600 !important;
             font-size: 0.9rem !important;
             padding: 0.7rem 1rem !important;
-            color: #4D6B88 !important;
+            color: #5A6D80 !important;
             border: none !important;
             background: transparent !important;
             border-radius: 0 !important;
@@ -970,69 +996,69 @@ def _inject_editorial_theme(
         }}
         div[data-testid="stTabs"] [role="tab"]:hover,
         button[data-baseweb="tab"]:hover {{
-            background: #EDF4FC !important;
-            color: #13293D !important;
+            background: #EDF5FA !important;
+            color: #0B2545 !important;
         }}
         div[data-testid="stTabs"] [role="tab"][aria-selected="true"],
         button[data-baseweb="tab"][aria-selected="true"] {{
-            color: #1E4E82 !important;
-            background: #F4F8FD !important;
+            color: #0B2545 !important;
+            background: #F4F8FB !important;
             font-weight: 700 !important;
-            box-shadow: inset 0 -3px 0 #5B8EC9 !important;
+            box-shadow: inset 0 -3px 0 #14749C !important;
         }}
 
-        /* Light Blue KPI Cards */
+        /* KPI Cards */
         div[data-testid="stMetric"] {{
             background-color: #FFFFFF;
-            border: 1px solid #D6E4F0;
+            border: 1px solid #D3E2EE;
             border-radius: 16px;
             padding: 0.9rem 1.05rem;
-            box-shadow: 0 2px 6px rgba(74, 123, 181, 0.05);
+            box-shadow: 0 2px 6px rgba(11, 37, 69, 0.04);
         }}
         div[data-testid="stMetric"] label {{
-            color: #4D6B88;
+            color: #5A6D80;
             font-size: 0.75rem;
             font-weight: 700;
             text-transform: uppercase;
             letter-spacing: 0.04em;
         }}
         div[data-testid="stMetricValue"] {{
-            color: #13293D;
+            color: #0B2545;
             font-size: clamp(1.05rem, 1.4vw, 1.45rem);
             font-weight: 800;
         }}
 
-        /* Light Blue Card Containers & Pill Buttons */
+        /* Card Containers & Pill Buttons */
         div[data-testid="stVerticalBlockBorderWrapper"] {{
             background: #FFFFFF;
-            border-color: #D6E4F0 !important;
+            border-color: #D3E2EE !important;
             border-radius: 16px !important;
-            box-shadow: 0 2px 6px rgba(74, 123, 181, 0.05);
+            box-shadow: 0 2px 6px rgba(11, 37, 69, 0.04);
         }}
         .stButton > button, .stDownloadButton > button {{
             border-radius: 9999px;
-            border: 1px solid #C5DAF0;
+            border: 1px solid #B8DCEB;
             font-weight: 600;
-            background-color: #E8F2FC;
-            color: #1E4E82;
+            background-color: #E6F4F9;
+            color: #0E5A7A;
             padding: 0.45rem 1.15rem;
         }}
         .stButton > button:hover, .stDownloadButton > button:hover {{
-            background-color: #5B8EC9;
-            border-color: #5B8EC9;
+            background-color: #14749C;
+            border-color: #14749C;
             color: #FFFFFF;
         }}
         </style>
         <div class="x-topbar">
             <div class="x-brand">
-                <div class="x-logo">𝕏</div>
+                {logo_html}
                 <div>
                     <div class="x-title-row">
                         <div class="x-title">Invoice & Expense Intelligence</div>
                         <span class="x-verified">✓</span>
                     </div>
                     <div class="x-subtitle">
-                        @expense_ai &bull; Receipt OCR &bull; ML Categorization &bull; SciPy Anomaly Feed
+                        Receipt OCR &bull; ML Categorization &bull; SciPy Anomaly Auditing
                     </div>
                 </div>
             </div>
@@ -1113,9 +1139,10 @@ def _render_sidebar(db: DatabaseManager, snapshot: dict[str, Any]) -> tuple[str,
 
 def main() -> None:
     """Run the Streamlit Smart Invoice & Expense Intelligence dashboard."""
+    logo_file = Path(__file__).resolve().parent / "assets" / "logo.png"
     st.set_page_config(
         page_title="Smart Invoice & Expense Intelligence",
-        page_icon="🧾",
+        page_icon=str(logo_file) if logo_file.is_file() else "🧾",
         layout="wide",
     )
     _ensure_nltk_resources()
