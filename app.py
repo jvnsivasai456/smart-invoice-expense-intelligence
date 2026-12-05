@@ -509,105 +509,6 @@ def _render_upload_tab(db: DatabaseManager, trie: VendorTrie) -> None:
                 st.error(f"Validation/DB error: {exc}")
 
 
-def _inject_fintech_theme() -> None:
-    """Inject modern dark fintech CSS styling for KPI cards, tabs, and header."""
-    st.markdown(
-        """
-        <style>
-        .block-container {
-            padding-top: 1.5rem;
-            padding-bottom: 2.5rem;
-        }
-        .fintech-hero {
-            background: linear-gradient(135deg, rgba(14, 165, 233, 0.16) 0%, rgba(99, 102, 241, 0.14) 55%, rgba(15, 23, 42, 0.9) 100%);
-            border: 1px solid rgba(56, 189, 248, 0.28);
-            border-radius: 16px;
-            padding: 1.35rem 1.65rem;
-            margin-bottom: 1.25rem;
-            box-shadow: 0 10px 30px rgba(2, 6, 23, 0.35);
-        }
-        .fintech-badge {
-            display: inline-block;
-            font-size: 0.72rem;
-            font-weight: 700;
-            letter-spacing: 0.08em;
-            text-transform: uppercase;
-            color: #38BDF8;
-            background: rgba(56, 189, 248, 0.12);
-            border: 1px solid rgba(56, 189, 248, 0.35);
-            border-radius: 999px;
-            padding: 0.2rem 0.75rem;
-            margin-bottom: 0.55rem;
-        }
-        .fintech-hero h1 {
-            margin: 0;
-            font-size: 1.9rem;
-            font-weight: 700;
-            color: #F8FAFC;
-            letter-spacing: -0.02em;
-        }
-        .fintech-hero p {
-            margin: 0.35rem 0 0 0;
-            color: #94A3B8;
-            font-size: 0.95rem;
-        }
-        div[data-testid="stMetric"] {
-            background: linear-gradient(180deg, rgba(30, 41, 59, 0.78) 0%, rgba(15, 23, 42, 0.92) 100%);
-            border: 1px solid rgba(56, 189, 248, 0.22);
-            border-left: 4px solid #38BDF8;
-            border-radius: 12px;
-            padding: 0.9rem 1.05rem;
-            box-shadow: 0 4px 16px rgba(2, 6, 23, 0.25);
-        }
-        div[data-testid="stMetric"] label {
-            color: #94A3B8 !important;
-            font-size: 0.8rem !important;
-            font-weight: 600 !important;
-            text-transform: uppercase;
-            letter-spacing: 0.04em;
-        }
-        div[data-testid="stMetric"] div[data-testid="stMetricValue"] {
-            color: #F8FAFC !important;
-            font-weight: 700 !important;
-        }
-        .stTabs [data-baseweb="tab-list"] {
-            gap: 0.5rem;
-            background: rgba(15, 23, 42, 0.65);
-            padding: 0.35rem;
-            border-radius: 12px;
-            border: 1px solid rgba(148, 163, 184, 0.16);
-        }
-        .stTabs [data-baseweb="tab"] {
-            border-radius: 8px;
-            padding: 0.5rem 1rem;
-            font-weight: 600;
-            color: #94A3B8;
-        }
-        .stTabs [aria-selected="true"] {
-            background: rgba(56, 189, 248, 0.18) !important;
-            color: #38BDF8 !important;
-        }
-        </style>
-        """,
-        unsafe_allow_html=True,
-    )
-
-
-def _style_altair_chart(chart: alt.Chart) -> alt.Chart:
-    """Apply consistent dark fintech styling to an Altair chart."""
-    return (
-        chart.configure(background="transparent")
-        .configure_view(strokeWidth=0)
-        .configure_axis(
-            labelColor="#CBD5E1",
-            titleColor="#94A3B8",
-            gridColor="rgba(148, 163, 184, 0.14)",
-            domainColor="rgba(148, 163, 184, 0.25)",
-        )
-        .configure_legend(labelColor="#CBD5E1", titleColor="#94A3B8")
-    )
-
-
 def _render_analytics_tab(
     snapshot: dict[str, Any],
     display_currency: str = "INR",
@@ -694,19 +595,13 @@ def _render_analytics_tab(
     c1, c2 = st.columns(2)
     with c1:
         st.markdown(f"**Spend by Category ({symbol})**")
-        cat_bar = _style_altair_chart(
+        cat_bar = (
             alt.Chart(cat_agg)
             .mark_bar(cornerRadiusTopRight=6, cornerRadiusBottomRight=6)
             .encode(
                 x=alt.X("spend:Q", title=f"Total Spend ({symbol})"),
                 y=alt.Y("category_name:N", sort="-x", title="Category"),
-                color=alt.Color(
-                    "category_name:N",
-                    legend=None,
-                    scale=alt.Scale(
-                        range=["#38BDF8", "#818CF8", "#34D399", "#FBBF24", "#F472B6"]
-                    ),
-                ),
+                color=alt.Color("category_name:N", legend=None),
                 tooltip=[
                     alt.Tooltip("category_name:N", title="Category"),
                     alt.Tooltip("spend:Q", title=f"Spend ({symbol})", format=",.2f"),
@@ -719,18 +614,12 @@ def _render_analytics_tab(
 
     with c2:
         st.markdown("**Category Share**")
-        cat_donut = _style_altair_chart(
+        cat_donut = (
             alt.Chart(cat_agg)
             .mark_arc(innerRadius=55, outerRadius=110)
             .encode(
                 theta=alt.Theta("spend:Q"),
-                color=alt.Color(
-                    "category_name:N",
-                    title="Category",
-                    scale=alt.Scale(
-                        range=["#38BDF8", "#818CF8", "#34D399", "#FBBF24", "#F472B6"]
-                    ),
-                ),
+                color=alt.Color("category_name:N", title="Category"),
                 tooltip=[
                     alt.Tooltip("category_name:N", title="Category"),
                     alt.Tooltip("spend:Q", title=f"Spend ({symbol})", format=",.2f"),
@@ -750,14 +639,9 @@ def _render_analytics_tab(
             .agg(spend=("display_total", "sum"), invoices=("invoice_id", "count"))
             .sort_values("date_str")
         )
-        trend_chart = _style_altair_chart(
+        trend_chart = (
             alt.Chart(time_agg)
-            .mark_area(
-                line={"color": "#38BDF8", "strokeWidth": 2.5},
-                color="#38BDF8",
-                opacity=0.25,
-                point={"color": "#38BDF8", "filled": True, "size": 55},
-            )
+            .mark_area(line={"color": "#2563eb"}, color="#93c5fd", opacity=0.45, point=True)
             .encode(
                 x=alt.X("date_str:T", title="Invoice Date"),
                 y=alt.Y("spend:Q", title=f"Spend ({symbol})"),
@@ -779,9 +663,9 @@ def _render_analytics_tab(
             .sort_values("spend", ascending=False)
             .head(EDA_TOP_VENDORS_N)
         )
-        vend_chart = _style_altair_chart(
+        vend_chart = (
             alt.Chart(vend_agg)
-            .mark_bar(cornerRadiusTopRight=6, cornerRadiusBottomRight=6, color="#818CF8")
+            .mark_bar(cornerRadiusTopRight=6, cornerRadiusBottomRight=6, color="#0ea5e9")
             .encode(
                 x=alt.X("spend:Q", title=f"Spend ({symbol})"),
                 y=alt.Y("vendor_name:N", sort="-x", title="Vendor"),
@@ -1003,18 +887,9 @@ def main() -> None:
         layout="wide",
     )
     _ensure_nltk_resources()
-    _inject_fintech_theme()
 
-    st.markdown(
-        """
-        <div class="fintech-hero">
-            <span class="fintech-badge">Live Document &amp; Expense Intelligence</span>
-            <h1>Smart Invoice &amp; Expense Intelligence System</h1>
-            <p>OpenCV Preprocessing &bull; Tesseract OCR &bull; NLTK Field Extraction &bull; TF-IDF + Logistic Regression &bull; SciPy Anomaly Auditing &bull; SQLite</p>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+    st.title("Smart Invoice & Expense Intelligence System")
+    st.caption("OpenCV + Tesseract OCR + NLTK + TF-IDF/LogReg + SciPy + SQLite")
 
     db = get_db_manager(DB_PATH)
     if not db.get_invoices_with_details() and not st.session_state.get("demo_cleared", False):
