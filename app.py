@@ -594,7 +594,7 @@ def _render_analytics_tab(
     k3.metric("Average Invoice", _format_money(avg_spend, display_currency, usd_to_inr))
     k4.metric("Flagged Anomalies", str(anomaly_count))
 
-    x_palette = ["#14749C", "#4FD1C5", "#0B2545", "#6E7F91", "#2B9EB3"]
+    x_palette = ["#116949", "#C89B3C", "#2EAD7B", "#2B3642", "#6E8F7E"]
     cat_agg = (
         filtered.groupby("category_name", as_index=False)
         .agg(spend=("display_total", "sum"), invoices=("invoice_id", "count"))
@@ -661,10 +661,10 @@ def _render_analytics_tab(
             trend_chart = (
                 alt.Chart(time_agg)
                 .mark_area(
-                    line={"color": "#14749C", "strokeWidth": 2.3},
-                    color="#4FD1C5",
-                    opacity=0.28,
-                    point={"color": "#0B2545", "size": 50},
+                    line={"color": "#116949", "strokeWidth": 2.3},
+                    color="#2EAD7B",
+                    opacity=0.26,
+                    point={"color": "#C89B3C", "size": 52},
                 )
                 .encode(
                     x=alt.X("date_str:T", title="Invoice Date"),
@@ -690,7 +690,7 @@ def _render_analytics_tab(
             )
             vend_chart = (
                 alt.Chart(vend_agg)
-                .mark_bar(cornerRadiusTopRight=6, cornerRadiusBottomRight=6, color="#14749C")
+                .mark_bar(cornerRadiusTopRight=6, cornerRadiusBottomRight=6, color="#116949")
                 .encode(
                     x=alt.X("spend:Q", title=f"Spend ({symbol})"),
                     y=alt.Y("vendor_name:N", sort="-x", title="Vendor"),
@@ -852,18 +852,18 @@ def _inject_editorial_theme(
     invoice_count: int = 0,
     display_currency: str = "INR",
 ) -> None:
-    """Apply Light Blue + Logo Palette (Navy, Ocean Teal, Aqua, Slate) styling."""
+    """Apply Emerald Green & Metallic Gold palette and title matching the custom logo."""
     curr_label = "INR (₹)" if display_currency == "INR" else "USD ($)"
     logo_uri = _get_logo_data_uri()
     logo_html = (
-        f'<img src="{logo_uri}" class="x-logo-img" alt="Logo" />'
+        f'<img src="{logo_uri}" class="x-logo-img" alt="Invoice & Expense Intelligence Logo" />'
         if logo_uri
         else '<div class="x-logo">₹</div>'
     )
     st.markdown(
         f"""
         <style>
-        /* Logo-Matched Light Blue Canvas & Spacing */
+        /* Emerald & Gold Canvas & Spacing */
         .block-container {{
             padding-top: 4.25rem;
             padding-bottom: 2.5rem;
@@ -872,14 +872,14 @@ def _inject_editorial_theme(
         #MainMenu {{ visibility: hidden; }}
         footer {{ visibility: hidden; }}
         section[data-testid="stSidebar"] {{
-            background-color: #EBF3F8;
-            border-right: 1px solid #D3E2EE;
+            background-color: #EBF3EF;
+            border-right: 1px solid #D4E2DB;
         }}
 
         /* Top App Bar */
         .x-topbar {{
             background: #FFFFFF;
-            border: 1px solid #D3E2EE;
+            border: 1px solid #D4E2DB;
             border-radius: 16px;
             padding: 0.9rem 1.35rem;
             margin-bottom: 1rem;
@@ -887,28 +887,28 @@ def _inject_editorial_theme(
             align-items: center;
             justify-content: space-between;
             gap: 1rem;
-            box-shadow: 0 2px 8px rgba(11, 37, 69, 0.05);
+            box-shadow: 0 2px 8px rgba(17, 105, 73, 0.05);
         }}
         .x-brand {{
             display: flex;
             align-items: center;
-            gap: 0.9rem;
+            gap: 0.95rem;
         }}
         .x-logo-img {{
-            width: 48px;
-            height: 48px;
+            width: 52px;
+            height: 52px;
             border-radius: 12px;
-            border: 1px solid #D3E2EE;
+            border: 1px solid #D4E2DB;
             background: #FFFFFF;
             object-fit: contain;
             padding: 3px;
             flex-shrink: 0;
         }}
         .x-logo {{
-            width: 46px;
-            height: 46px;
+            width: 48px;
+            height: 48px;
             border-radius: 12px;
-            background: linear-gradient(135deg, #14749C 0%, #0B2545 100%);
+            background: linear-gradient(135deg, #116949 0%, #C89B3C 100%);
             color: #FFFFFF;
             display: flex;
             align-items: center;
@@ -923,12 +923,25 @@ def _inject_editorial_theme(
             gap: 0.45rem;
         }}
         .x-title {{
-            color: #0B2545;
-            font-size: 1.3rem;
+            color: #2B3642;
+            font-size: 1.32rem;
             font-weight: 800;
             margin: 0;
-            line-height: 1.2;
+            line-height: 1.15;
             letter-spacing: -0.02em;
+        }}
+        .x-title-amp {{
+            color: #C89B3C;
+        }}
+        .x-title-sub {{
+            font-size: 0.78rem;
+            font-weight: 800;
+            letter-spacing: 0.28em;
+            text-transform: uppercase;
+            background: linear-gradient(90deg, #116949 0%, #4E8A58 55%, #C89B3C 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            margin-top: 0.12rem;
         }}
         .x-verified {{
             display: inline-flex;
@@ -937,15 +950,15 @@ def _inject_editorial_theme(
             width: 18px;
             height: 18px;
             border-radius: 9999px;
-            background: #14749C;
+            background: #116949;
             color: #FFFFFF;
             font-size: 0.7rem;
             font-weight: 800;
         }}
         .x-subtitle {{
-            color: #5A6D80;
-            font-size: 0.82rem;
-            margin: 0.15rem 0 0 0;
+            color: #5C6F66;
+            font-size: 0.78rem;
+            margin: 0.22rem 0 0 0;
         }}
         .x-status-group {{
             display: flex;
@@ -957,9 +970,9 @@ def _inject_editorial_theme(
             display: inline-flex;
             align-items: center;
             gap: 0.35rem;
-            background: #E6F4F9;
-            color: #0E5A7A;
-            border: 1px solid #BAE0EE;
+            background: #E6F4EE;
+            color: #116949;
+            border: 1px solid #B8D9CA;
             border-radius: 9999px;
             font-size: 0.76rem;
             font-weight: 700;
@@ -967,15 +980,15 @@ def _inject_editorial_theme(
             white-space: nowrap;
         }}
         .x-pill-neutral {{
-            background: #F4F8FB;
-            color: #0B2545;
-            border: 1px solid #D3E2EE;
+            background: #FDF8EC;
+            color: #9A7422;
+            border: 1px solid #EAD8A8;
         }}
 
         /* Horizontal Tab Bar */
         div[data-testid="stTabs"] div[role="tablist"] {{
             background: #FFFFFF;
-            border: 1px solid #D3E2EE;
+            border: 1px solid #D4E2DB;
             border-radius: 12px;
             gap: 0;
             margin-bottom: 1rem;
@@ -988,7 +1001,7 @@ def _inject_editorial_theme(
             font-weight: 600 !important;
             font-size: 0.9rem !important;
             padding: 0.7rem 1rem !important;
-            color: #5A6D80 !important;
+            color: #5C6F66 !important;
             border: none !important;
             background: transparent !important;
             border-radius: 0 !important;
@@ -996,34 +1009,34 @@ def _inject_editorial_theme(
         }}
         div[data-testid="stTabs"] [role="tab"]:hover,
         button[data-baseweb="tab"]:hover {{
-            background: #EDF5FA !important;
-            color: #0B2545 !important;
+            background: #EEF6F2 !important;
+            color: #2B3642 !important;
         }}
         div[data-testid="stTabs"] [role="tab"][aria-selected="true"],
         button[data-baseweb="tab"][aria-selected="true"] {{
-            color: #0B2545 !important;
-            background: #F4F8FB !important;
+            color: #116949 !important;
+            background: #F5F9F7 !important;
             font-weight: 700 !important;
-            box-shadow: inset 0 -3px 0 #14749C !important;
+            box-shadow: inset 0 -3px 0 #116949 !important;
         }}
 
         /* KPI Cards */
         div[data-testid="stMetric"] {{
             background-color: #FFFFFF;
-            border: 1px solid #D3E2EE;
+            border: 1px solid #D4E2DB;
             border-radius: 16px;
             padding: 0.9rem 1.05rem;
-            box-shadow: 0 2px 6px rgba(11, 37, 69, 0.04);
+            box-shadow: 0 2px 6px rgba(17, 105, 73, 0.04);
         }}
         div[data-testid="stMetric"] label {{
-            color: #5A6D80;
+            color: #5C6F66;
             font-size: 0.75rem;
             font-weight: 700;
             text-transform: uppercase;
             letter-spacing: 0.04em;
         }}
         div[data-testid="stMetricValue"] {{
-            color: #0B2545;
+            color: #2B3642;
             font-size: clamp(1.05rem, 1.4vw, 1.45rem);
             font-weight: 800;
         }}
@@ -1031,21 +1044,21 @@ def _inject_editorial_theme(
         /* Card Containers & Pill Buttons */
         div[data-testid="stVerticalBlockBorderWrapper"] {{
             background: #FFFFFF;
-            border-color: #D3E2EE !important;
+            border-color: #D4E2DB !important;
             border-radius: 16px !important;
-            box-shadow: 0 2px 6px rgba(11, 37, 69, 0.04);
+            box-shadow: 0 2px 6px rgba(17, 105, 73, 0.04);
         }}
         .stButton > button, .stDownloadButton > button {{
             border-radius: 9999px;
-            border: 1px solid #B8DCEB;
+            border: 1px solid #B8D9CA;
             font-weight: 600;
-            background-color: #E6F4F9;
-            color: #0E5A7A;
+            background-color: #E6F4EE;
+            color: #116949;
             padding: 0.45rem 1.15rem;
         }}
         .stButton > button:hover, .stDownloadButton > button:hover {{
-            background-color: #14749C;
-            border-color: #14749C;
+            background-color: #116949;
+            border-color: #116949;
             color: #FFFFFF;
         }}
         </style>
@@ -1054,9 +1067,10 @@ def _inject_editorial_theme(
                 {logo_html}
                 <div>
                     <div class="x-title-row">
-                        <div class="x-title">Invoice & Expense Intelligence</div>
+                        <div class="x-title">Invoice <span class="x-title-amp">&amp;</span> Expense</div>
                         <span class="x-verified">✓</span>
                     </div>
+                    <div class="x-title-sub">INTELLIGENCE</div>
                     <div class="x-subtitle">
                         Receipt OCR &bull; ML Categorization &bull; SciPy Anomaly Auditing
                     </div>
@@ -1141,7 +1155,7 @@ def main() -> None:
     """Run the Streamlit Smart Invoice & Expense Intelligence dashboard."""
     logo_file = Path(__file__).resolve().parent / "assets" / "logo.png"
     st.set_page_config(
-        page_title="Smart Invoice & Expense Intelligence",
+        page_title="Invoice & Expense Intelligence",
         page_icon=str(logo_file) if logo_file.is_file() else "🧾",
         layout="wide",
     )
