@@ -593,7 +593,7 @@ def _render_analytics_tab(
     k3.metric("Average Invoice", _format_money(avg_spend, display_currency, usd_to_inr))
     k4.metric("Flagged Anomalies", str(anomaly_count))
 
-    editorial_palette = ["#059669", "#0D9488", "#D97706", "#475569", "#65A30D"]
+    x_palette = ["#1D9BF0", "#00BA7C", "#F91880", "#FFD400", "#7856FF"]
     cat_agg = (
         filtered.groupby("category_name", as_index=False)
         .agg(spend=("display_total", "sum"), invoices=("invoice_id", "count"))
@@ -611,7 +611,7 @@ def _render_analytics_tab(
                     y=alt.Y("category_name:N", sort="-x", title="Category"),
                     color=alt.Color(
                         "category_name:N",
-                        scale=alt.Scale(range=editorial_palette),
+                        scale=alt.Scale(range=x_palette),
                         legend=None,
                     ),
                     tooltip=[
@@ -620,7 +620,7 @@ def _render_analytics_tab(
                         alt.Tooltip("invoices:Q", title="Invoices"),
                     ],
                 )
-                .properties(height=280)
+                .properties(height=280, background="transparent")
             )
             st.altair_chart(cat_bar, use_container_width=True)
 
@@ -634,7 +634,7 @@ def _render_analytics_tab(
                     theta=alt.Theta("spend:Q"),
                     color=alt.Color(
                         "category_name:N",
-                        scale=alt.Scale(range=editorial_palette),
+                        scale=alt.Scale(range=x_palette),
                         title="Category",
                     ),
                     tooltip=[
@@ -643,7 +643,7 @@ def _render_analytics_tab(
                         alt.Tooltip("invoices:Q", title="Invoices"),
                     ],
                 )
-                .properties(height=280)
+                .properties(height=280, background="transparent")
             )
             st.altair_chart(cat_donut, use_container_width=True)
 
@@ -660,10 +660,10 @@ def _render_analytics_tab(
             trend_chart = (
                 alt.Chart(time_agg)
                 .mark_area(
-                    line={"color": "#059669", "strokeWidth": 2.5},
-                    color="#A7F3D0",
-                    opacity=0.45,
-                    point={"color": "#047857", "size": 55},
+                    line={"color": "#1D9BF0", "strokeWidth": 2.5},
+                    color="#1D9BF0",
+                    opacity=0.22,
+                    point={"color": "#1D9BF0", "size": 55},
                 )
                 .encode(
                     x=alt.X("date_str:T", title="Invoice Date"),
@@ -674,7 +674,7 @@ def _render_analytics_tab(
                         alt.Tooltip("invoices:Q", title="Invoices"),
                     ],
                 )
-                .properties(height=280)
+                .properties(height=280, background="transparent")
             )
             st.altair_chart(trend_chart, use_container_width=True)
 
@@ -689,7 +689,7 @@ def _render_analytics_tab(
             )
             vend_chart = (
                 alt.Chart(vend_agg)
-                .mark_bar(cornerRadiusTopRight=6, cornerRadiusBottomRight=6, color="#0D9488")
+                .mark_bar(cornerRadiusTopRight=6, cornerRadiusBottomRight=6, color="#1D9BF0")
                 .encode(
                     x=alt.X("spend:Q", title=f"Spend ({symbol})"),
                     y=alt.Y("vendor_name:N", sort="-x", title="Vendor"),
@@ -699,7 +699,7 @@ def _render_analytics_tab(
                         alt.Tooltip("invoices:Q", title="Invoices"),
                     ],
                 )
-                .properties(height=280)
+                .properties(height=280, background="transparent")
             )
             st.altair_chart(vend_chart, use_container_width=True)
 
@@ -842,175 +842,198 @@ def _inject_editorial_theme(
     invoice_count: int = 0,
     display_currency: str = "INR",
 ) -> None:
-    """Apply Warm Editorial / SaaS app-like styling with segmented tabs and card containers."""
+    """Apply X (Twitter) Lights Out dark UI styling with X-blue accents and hairline borders."""
     curr_label = "INR (₹)" if display_currency == "INR" else "USD ($)"
     st.markdown(
         f"""
         <style>
-        /* App canvas & spacing */
+        /* X Lights Out Canvas & Spacing */
         .block-container {{
             padding-top: 4.25rem;
             padding-bottom: 2.5rem;
-            max-width: 1280px;
+            max-width: 1200px;
         }}
         #MainMenu {{ visibility: hidden; }}
         footer {{ visibility: hidden; }}
+        section[data-testid="stSidebar"] {{
+            background-color: #000000;
+            border-right: 1px solid #2F3336;
+        }}
 
-        /* SaaS Top App Bar */
-        .app-topbar {{
-            background: #FFFFFF;
-            border: 1px solid #E5E0D8;
+        /* X Top App Bar */
+        .x-topbar {{
+            background: rgba(0, 0, 0, 0.85);
+            border: 1px solid #2F3336;
             border-radius: 16px;
-            padding: 1rem 1.4rem;
-            margin-bottom: 1.1rem;
+            padding: 0.95rem 1.35rem;
+            margin-bottom: 1rem;
             display: flex;
             align-items: center;
             justify-content: space-between;
             gap: 1rem;
-            box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
         }}
-        .app-brand {{
+        .x-brand {{
             display: flex;
             align-items: center;
             gap: 0.85rem;
         }}
-        .app-logo {{
+        .x-logo {{
             width: 42px;
             height: 42px;
-            border-radius: 12px;
-            background: linear-gradient(135deg, #059669 0%, #0D9488 100%);
-            color: #FFFFFF;
+            border-radius: 9999px;
+            background: #16181C;
+            border: 1px solid #2F3336;
+            color: #E7E9EA;
             display: flex;
             align-items: center;
             justify-content: center;
             font-size: 1.25rem;
-            font-weight: 700;
+            font-weight: 800;
             flex-shrink: 0;
-            box-shadow: 0 2px 6px rgba(5, 150, 105, 0.28);
         }}
-        .app-title {{
-            color: #0F172A;
-            font-size: 1.35rem;
-            font-weight: 700;
+        .x-title-row {{
+            display: flex;
+            align-items: center;
+            gap: 0.4rem;
+        }}
+        .x-title {{
+            color: #E7E9EA;
+            font-size: 1.3rem;
+            font-weight: 800;
             margin: 0;
             line-height: 1.2;
-            letter-spacing: -0.01em;
+            letter-spacing: -0.02em;
         }}
-        .app-subtitle {{
-            color: #64748B;
+        .x-verified {{
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 18px;
+            height: 18px;
+            border-radius: 9999px;
+            background: #1D9BF0;
+            color: #FFFFFF;
+            font-size: 0.7rem;
+            font-weight: 800;
+        }}
+        .x-subtitle {{
+            color: #71767B;
             font-size: 0.82rem;
             margin: 0.15rem 0 0 0;
         }}
-        .app-status-group {{
+        .x-status-group {{
             display: flex;
             align-items: center;
             gap: 0.5rem;
             flex-wrap: wrap;
         }}
-        .app-pill {{
+        .x-pill {{
             display: inline-flex;
             align-items: center;
             gap: 0.35rem;
-            background: #ECFDF5;
-            color: #047857;
-            border: 1px solid #A7F3D0;
-            border-radius: 999px;
-            font-size: 0.75rem;
-            font-weight: 600;
-            padding: 0.28rem 0.75rem;
+            background: rgba(29, 155, 240, 0.12);
+            color: #1D9BF0;
+            border: 1px solid rgba(29, 155, 240, 0.35);
+            border-radius: 9999px;
+            font-size: 0.76rem;
+            font-weight: 700;
+            padding: 0.3rem 0.8rem;
             white-space: nowrap;
         }}
-        .app-pill-neutral {{
-            background: #F8FAFC;
-            color: #334155;
-            border: 1px solid #E2E8F0;
+        .x-pill-neutral {{
+            background: #16181C;
+            color: #E7E9EA;
+            border: 1px solid #2F3336;
         }}
 
-        /* Segmented SaaS Navigation Tabs */
+        /* X-style Horizontal Tab Bar */
         div[data-testid="stTabs"] div[role="tablist"] {{
-            background: #EFECE6;
-            border: 1px solid #E5E0D8;
-            border-radius: 12px;
-            padding: 4px;
-            gap: 4px;
+            background: #000000;
+            border-bottom: 1px solid #2F3336;
+            gap: 0;
             margin-bottom: 1rem;
         }}
         div[data-testid="stTabs"] [role="tab"],
         button[data-baseweb="tab"] {{
-            border-radius: 9px !important;
+            flex: 1 1 0;
+            justify-content: center;
             font-weight: 600 !important;
-            font-size: 0.88rem !important;
-            padding: 0.45rem 1rem !important;
-            color: #475569 !important;
+            font-size: 0.9rem !important;
+            padding: 0.7rem 1rem !important;
+            color: #71767B !important;
             border: none !important;
             background: transparent !important;
-            transition: all 0.15s ease;
+            border-radius: 0 !important;
+            transition: background 0.15s ease, color 0.15s ease;
+        }}
+        div[data-testid="stTabs"] [role="tab"]:hover,
+        button[data-baseweb="tab"]:hover {{
+            background: rgba(231, 233, 234, 0.08) !important;
+            color: #E7E9EA !important;
         }}
         div[data-testid="stTabs"] [role="tab"][aria-selected="true"],
         button[data-baseweb="tab"][aria-selected="true"] {{
-            background: #FFFFFF !important;
-            color: #059669 !important;
-            box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08) !important;
-        }}
-        div[data-baseweb="tab-highlight"],
-        div[data-baseweb="tab-border"] {{
-            display: none !important;
+            color: #E7E9EA !important;
+            font-weight: 700 !important;
+            box-shadow: inset 0 -3px 0 #1D9BF0 !important;
         }}
 
-        /* KPI Cards */
+        /* X Feed / KPI Cards */
         div[data-testid="stMetric"] {{
-            background-color: #FFFFFF;
-            border: 1px solid #E5E0D8;
-            border-radius: 14px;
-            padding: 0.85rem 1rem;
-            box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+            background-color: #16181C;
+            border: 1px solid #2F3336;
+            border-radius: 16px;
+            padding: 0.9rem 1.05rem;
         }}
         div[data-testid="stMetric"] label {{
-            color: #64748B;
+            color: #71767B;
             font-size: 0.75rem;
-            font-weight: 600;
+            font-weight: 700;
             text-transform: uppercase;
-            letter-spacing: 0.05em;
+            letter-spacing: 0.04em;
         }}
         div[data-testid="stMetricValue"] {{
-            color: #0F172A;
+            color: #E7E9EA;
             font-size: clamp(1.05rem, 1.4vw, 1.45rem);
-            font-weight: 700;
+            font-weight: 800;
         }}
 
-        /* Card containers & inputs */
+        /* X Card Containers & Pill Buttons */
         div[data-testid="stVerticalBlockBorderWrapper"] {{
-            background: #FFFFFF;
-            border-color: #E5E0D8 !important;
-            border-radius: 14px !important;
-            box-shadow: 0 1px 4px rgba(15, 23, 42, 0.03);
+            background: #16181C;
+            border-color: #2F3336 !important;
+            border-radius: 16px !important;
         }}
         .stButton > button, .stDownloadButton > button {{
-            border-radius: 10px;
-            border: 1px solid #D6D0C4;
-            font-weight: 600;
-            background-color: #FFFFFF;
-            color: #1E293B;
+            border-radius: 9999px;
+            border: 1px solid #2F3336;
+            font-weight: 700;
+            background-color: #1D9BF0;
+            color: #FFFFFF;
+            padding: 0.45rem 1.15rem;
         }}
         .stButton > button:hover, .stDownloadButton > button:hover {{
-            border-color: #059669;
-            color: #059669;
-            background-color: #ECFDF5;
+            background-color: #1A8CD8;
+            border-color: #1A8CD8;
+            color: #FFFFFF;
         }}
         </style>
-        <div class="app-topbar">
-            <div class="app-brand">
-                <div class="app-logo">₹</div>
+        <div class="x-topbar">
+            <div class="x-brand">
+                <div class="x-logo">𝕏</div>
                 <div>
-                    <div class="app-title">Invoice & Expense Intelligence</div>
-                    <div class="app-subtitle">
-                        Automated Receipt OCR &bull; ML Categorization &bull; SciPy Anomaly Auditing
+                    <div class="x-title-row">
+                        <div class="x-title">Invoice & Expense Intelligence</div>
+                        <span class="x-verified">✓</span>
+                    </div>
+                    <div class="x-subtitle">
+                        @expense_ai &bull; Receipt OCR &bull; ML Categorization &bull; SciPy Anomaly Feed
                     </div>
                 </div>
             </div>
-            <div class="app-status-group">
-                <span class="app-pill">● Live &bull; {invoice_count} Invoices</span>
-                <span class="app-pill app-pill-neutral">{curr_label}</span>
+            <div class="x-status-group">
+                <span class="x-pill">● {invoice_count} Invoices</span>
+                <span class="x-pill x-pill-neutral">{curr_label}</span>
             </div>
         </div>
         """,
