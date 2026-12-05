@@ -601,103 +601,107 @@ def _render_analytics_tab(
     )
     c1, c2 = st.columns(2)
     with c1:
-        st.markdown(f"**Spend by Category ({symbol})**")
-        cat_bar = (
-            alt.Chart(cat_agg)
-            .mark_bar(cornerRadiusTopRight=6, cornerRadiusBottomRight=6)
-            .encode(
-                x=alt.X("spend:Q", title=f"Total Spend ({symbol})"),
-                y=alt.Y("category_name:N", sort="-x", title="Category"),
-                color=alt.Color(
-                    "category_name:N",
-                    scale=alt.Scale(range=editorial_palette),
-                    legend=None,
-                ),
-                tooltip=[
-                    alt.Tooltip("category_name:N", title="Category"),
-                    alt.Tooltip("spend:Q", title=f"Spend ({symbol})", format=",.2f"),
-                    alt.Tooltip("invoices:Q", title="Invoices"),
-                ],
+        with st.container(border=True):
+            st.markdown(f"**Spend by Category ({symbol})**")
+            cat_bar = (
+                alt.Chart(cat_agg)
+                .mark_bar(cornerRadiusTopRight=6, cornerRadiusBottomRight=6)
+                .encode(
+                    x=alt.X("spend:Q", title=f"Total Spend ({symbol})"),
+                    y=alt.Y("category_name:N", sort="-x", title="Category"),
+                    color=alt.Color(
+                        "category_name:N",
+                        scale=alt.Scale(range=editorial_palette),
+                        legend=None,
+                    ),
+                    tooltip=[
+                        alt.Tooltip("category_name:N", title="Category"),
+                        alt.Tooltip("spend:Q", title=f"Spend ({symbol})", format=",.2f"),
+                        alt.Tooltip("invoices:Q", title="Invoices"),
+                    ],
+                )
+                .properties(height=280)
             )
-            .properties(height=300)
-        )
-        st.altair_chart(cat_bar, use_container_width=True)
+            st.altair_chart(cat_bar, use_container_width=True)
 
     with c2:
-        st.markdown("**Category Share**")
-        cat_donut = (
-            alt.Chart(cat_agg)
-            .mark_arc(innerRadius=58, outerRadius=112)
-            .encode(
-                theta=alt.Theta("spend:Q"),
-                color=alt.Color(
-                    "category_name:N",
-                    scale=alt.Scale(range=editorial_palette),
-                    title="Category",
-                ),
-                tooltip=[
-                    alt.Tooltip("category_name:N", title="Category"),
-                    alt.Tooltip("spend:Q", title=f"Spend ({symbol})", format=",.2f"),
-                    alt.Tooltip("invoices:Q", title="Invoices"),
-                ],
+        with st.container(border=True):
+            st.markdown("**Category Share**")
+            cat_donut = (
+                alt.Chart(cat_agg)
+                .mark_arc(innerRadius=56, outerRadius=108)
+                .encode(
+                    theta=alt.Theta("spend:Q"),
+                    color=alt.Color(
+                        "category_name:N",
+                        scale=alt.Scale(range=editorial_palette),
+                        title="Category",
+                    ),
+                    tooltip=[
+                        alt.Tooltip("category_name:N", title="Category"),
+                        alt.Tooltip("spend:Q", title=f"Spend ({symbol})", format=",.2f"),
+                        alt.Tooltip("invoices:Q", title="Invoices"),
+                    ],
+                )
+                .properties(height=280)
             )
-            .properties(height=300)
-        )
-        st.altair_chart(cat_donut, use_container_width=True)
+            st.altair_chart(cat_donut, use_container_width=True)
 
     c3, c4 = st.columns(2)
     with c3:
-        st.markdown(f"**Spend Over Time ({symbol})**")
-        time_agg = (
-            filtered.assign(date_str=filtered["invoice_date"].astype(str))
-            .groupby("date_str", as_index=False)
-            .agg(spend=("display_total", "sum"), invoices=("invoice_id", "count"))
-            .sort_values("date_str")
-        )
-        trend_chart = (
-            alt.Chart(time_agg)
-            .mark_area(
-                line={"color": "#059669", "strokeWidth": 2.5},
-                color="#A7F3D0",
-                opacity=0.45,
-                point={"color": "#047857", "size": 55},
+        with st.container(border=True):
+            st.markdown(f"**Spend Over Time ({symbol})**")
+            time_agg = (
+                filtered.assign(date_str=filtered["invoice_date"].astype(str))
+                .groupby("date_str", as_index=False)
+                .agg(spend=("display_total", "sum"), invoices=("invoice_id", "count"))
+                .sort_values("date_str")
             )
-            .encode(
-                x=alt.X("date_str:T", title="Invoice Date"),
-                y=alt.Y("spend:Q", title=f"Spend ({symbol})"),
-                tooltip=[
-                    alt.Tooltip("date_str:T", title="Date"),
-                    alt.Tooltip("spend:Q", title=f"Spend ({symbol})", format=",.2f"),
-                    alt.Tooltip("invoices:Q", title="Invoices"),
-                ],
+            trend_chart = (
+                alt.Chart(time_agg)
+                .mark_area(
+                    line={"color": "#059669", "strokeWidth": 2.5},
+                    color="#A7F3D0",
+                    opacity=0.45,
+                    point={"color": "#047857", "size": 55},
+                )
+                .encode(
+                    x=alt.X("date_str:T", title="Invoice Date"),
+                    y=alt.Y("spend:Q", title=f"Spend ({symbol})"),
+                    tooltip=[
+                        alt.Tooltip("date_str:T", title="Date"),
+                        alt.Tooltip("spend:Q", title=f"Spend ({symbol})", format=",.2f"),
+                        alt.Tooltip("invoices:Q", title="Invoices"),
+                    ],
+                )
+                .properties(height=280)
             )
-            .properties(height=300)
-        )
-        st.altair_chart(trend_chart, use_container_width=True)
+            st.altair_chart(trend_chart, use_container_width=True)
 
     with c4:
-        st.markdown(f"**Top {EDA_TOP_VENDORS_N} Vendors ({symbol})**")
-        vend_agg = (
-            filtered.groupby("vendor_name", as_index=False)
-            .agg(spend=("display_total", "sum"), invoices=("invoice_id", "count"))
-            .sort_values("spend", ascending=False)
-            .head(EDA_TOP_VENDORS_N)
-        )
-        vend_chart = (
-            alt.Chart(vend_agg)
-            .mark_bar(cornerRadiusTopRight=6, cornerRadiusBottomRight=6, color="#0D9488")
-            .encode(
-                x=alt.X("spend:Q", title=f"Spend ({symbol})"),
-                y=alt.Y("vendor_name:N", sort="-x", title="Vendor"),
-                tooltip=[
-                    alt.Tooltip("vendor_name:N", title="Vendor"),
-                    alt.Tooltip("spend:Q", title=f"Spend ({symbol})", format=",.2f"),
-                    alt.Tooltip("invoices:Q", title="Invoices"),
-                ],
+        with st.container(border=True):
+            st.markdown(f"**Top {EDA_TOP_VENDORS_N} Vendors ({symbol})**")
+            vend_agg = (
+                filtered.groupby("vendor_name", as_index=False)
+                .agg(spend=("display_total", "sum"), invoices=("invoice_id", "count"))
+                .sort_values("spend", ascending=False)
+                .head(EDA_TOP_VENDORS_N)
             )
-            .properties(height=300)
-        )
-        st.altair_chart(vend_chart, use_container_width=True)
+            vend_chart = (
+                alt.Chart(vend_agg)
+                .mark_bar(cornerRadiusTopRight=6, cornerRadiusBottomRight=6, color="#0D9488")
+                .encode(
+                    x=alt.X("spend:Q", title=f"Spend ({symbol})"),
+                    y=alt.Y("vendor_name:N", sort="-x", title="Vendor"),
+                    tooltip=[
+                        alt.Tooltip("vendor_name:N", title="Vendor"),
+                        alt.Tooltip("spend:Q", title=f"Spend ({symbol})", format=",.2f"),
+                        alt.Tooltip("invoices:Q", title="Invoices"),
+                    ],
+                )
+                .properties(height=280)
+            )
+            st.altair_chart(vend_chart, use_container_width=True)
 
     st.markdown("### Filtered Invoices")
     display_cols = [
@@ -834,87 +838,180 @@ def _render_chatbot_tab(
             st.markdown(msg["content"])
 
 
-def _inject_editorial_theme() -> None:
-    """Apply Warm Editorial / SaaS styling with rounded cards and emerald accents."""
+def _inject_editorial_theme(
+    invoice_count: int = 0,
+    display_currency: str = "INR",
+) -> None:
+    """Apply Warm Editorial / SaaS app-like styling with segmented tabs and card containers."""
+    curr_label = "INR (₹)" if display_currency == "INR" else "USD ($)"
     st.markdown(
-        """
+        f"""
         <style>
-        .editorial-hero {
-            background: linear-gradient(135deg, #FFFFFF 0%, #F7F4EE 100%);
+        /* App canvas & spacing */
+        .block-container {{
+            padding-top: 1.25rem;
+            padding-bottom: 2.5rem;
+            max-width: 1280px;
+        }}
+        #MainMenu {{ visibility: hidden; }}
+        footer {{ visibility: hidden; }}
+
+        /* SaaS Top App Bar */
+        .app-topbar {{
+            background: #FFFFFF;
             border: 1px solid #E5E0D8;
             border-radius: 16px;
-            padding: 1.25rem 1.5rem;
-            margin-bottom: 1rem;
-            box-shadow: 0 2px 8px rgba(30, 41, 59, 0.04);
-        }
-        .editorial-badge {
-            display: inline-block;
+            padding: 1rem 1.4rem;
+            margin-bottom: 1.1rem;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 1rem;
+            box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+        }}
+        .app-brand {{
+            display: flex;
+            align-items: center;
+            gap: 0.85rem;
+        }}
+        .app-logo {{
+            width: 42px;
+            height: 42px;
+            border-radius: 12px;
+            background: linear-gradient(135deg, #059669 0%, #0D9488 100%);
+            color: #FFFFFF;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.25rem;
+            font-weight: 700;
+            flex-shrink: 0;
+            box-shadow: 0 2px 6px rgba(5, 150, 105, 0.28);
+        }}
+        .app-title {{
+            color: #0F172A;
+            font-size: 1.35rem;
+            font-weight: 700;
+            margin: 0;
+            line-height: 1.2;
+            letter-spacing: -0.01em;
+        }}
+        .app-subtitle {{
+            color: #64748B;
+            font-size: 0.82rem;
+            margin: 0.15rem 0 0 0;
+        }}
+        .app-status-group {{
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            flex-wrap: wrap;
+        }}
+        .app-pill {{
+            display: inline-flex;
+            align-items: center;
+            gap: 0.35rem;
             background: #ECFDF5;
             color: #047857;
             border: 1px solid #A7F3D0;
             border-radius: 999px;
-            font-size: 0.72rem;
+            font-size: 0.75rem;
             font-weight: 600;
-            letter-spacing: 0.06em;
-            padding: 0.2rem 0.65rem;
-            margin-bottom: 0.5rem;
-        }
-        .editorial-title {
-            color: #0F172A;
-            font-size: 1.75rem;
-            font-weight: 700;
-            margin: 0 0 0.25rem 0;
-            line-height: 1.2;
-        }
-        .editorial-subtitle {
-            color: #475569;
-            font-size: 0.92rem;
-            margin: 0;
-        }
-        div[data-testid="stMetric"] {
+            padding: 0.28rem 0.75rem;
+            white-space: nowrap;
+        }}
+        .app-pill-neutral {{
+            background: #F8FAFC;
+            color: #334155;
+            border: 1px solid #E2E8F0;
+        }}
+
+        /* Segmented SaaS Navigation Tabs */
+        div[data-testid="stTabs"] > div[role="tablist"] {{
+            background: #EFECE6;
+            border: 1px solid #E5E0D8;
+            border-radius: 12px;
+            padding: 4px;
+            gap: 4px;
+            margin-bottom: 1rem;
+        }}
+        button[data-baseweb="tab"] {{
+            border-radius: 9px !important;
+            font-weight: 600 !important;
+            font-size: 0.88rem !important;
+            padding: 0.45rem 1rem !important;
+            color: #475569 !important;
+            border: none !important;
+            background: transparent !important;
+            transition: all 0.15s ease;
+        }}
+        button[data-baseweb="tab"][aria-selected="true"] {{
+            background: #FFFFFF !important;
+            color: #059669 !important;
+            box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08) !important;
+        }}
+        div[data-baseweb="tab-highlight"] {{
+            display: none !important;
+        }}
+        div[data-baseweb="tab-border"] {{
+            display: none !important;
+        }}
+
+        /* KPI Cards */
+        div[data-testid="stMetric"] {{
             background-color: #FFFFFF;
             border: 1px solid #E5E0D8;
             border-radius: 14px;
             padding: 0.85rem 1rem;
             box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
-        }
-        div[data-testid="stMetric"] label {
+        }}
+        div[data-testid="stMetric"] label {{
             color: #64748B;
-            font-size: 0.78rem;
+            font-size: 0.75rem;
             font-weight: 600;
             text-transform: uppercase;
-            letter-spacing: 0.04em;
-        }
-        div[data-testid="stMetricValue"] {
+            letter-spacing: 0.05em;
+        }}
+        div[data-testid="stMetricValue"] {{
             color: #0F172A;
             font-size: clamp(1.05rem, 1.4vw, 1.45rem);
             font-weight: 700;
-        }
-        button[data-baseweb="tab"] {
-            border-radius: 10px 10px 0 0;
-            font-weight: 600;
-            padding: 0.5rem 1rem;
-        }
-        button[data-baseweb="tab"][aria-selected="true"] {
-            color: #059669;
-        }
-        .stButton > button {
+        }}
+
+        /* Card containers & inputs */
+        div[data-testid="stVerticalBlockBorderWrapper"] {{
+            background: #FFFFFF;
+            border-color: #E5E0D8 !important;
+            border-radius: 14px !important;
+            box-shadow: 0 1px 4px rgba(15, 23, 42, 0.03);
+        }}
+        .stButton > button, .stDownloadButton > button {{
             border-radius: 10px;
             border: 1px solid #D6D0C4;
-            font-weight: 500;
-        }
-        .stButton > button:hover {
+            font-weight: 600;
+            background-color: #FFFFFF;
+            color: #1E293B;
+        }}
+        .stButton > button:hover, .stDownloadButton > button:hover {{
             border-color: #059669;
             color: #059669;
-        }
+            background-color: #ECFDF5;
+        }}
         </style>
-        <div class="editorial-hero">
-            <div class="editorial-badge">DOCUMENT & EXPENSE INTELLIGENCE</div>
-            <h1 class="editorial-title">Smart Invoice & Expense Intelligence System</h1>
-            <p class="editorial-subtitle">
-                OpenCV Preprocessing &bull; Tesseract OCR &bull; NLTK Extraction &bull;
-                TF-IDF + Logistic Regression &bull; SciPy Anomaly Auditing &bull; SQLite
-            </p>
+        <div class="app-topbar">
+            <div class="app-brand">
+                <div class="app-logo">₹</div>
+                <div>
+                    <h1 class="app-title">Invoice & Expense Intelligence</h1>
+                    <p class="app-subtitle">
+                        Automated Receipt OCR &bull; ML Categorization &bull; SciPy Anomaly Auditing
+                    </p>
+                </div>
+            </div>
+            <div class="app-status-group">
+                <span class="app-pill">● Live &bull; {invoice_count} Invoices</span>
+                <span class="app-pill app-pill-neutral">{curr_label}</span>
+            </div>
         </div>
         """,
         unsafe_allow_html=True,
@@ -994,7 +1091,6 @@ def main() -> None:
         layout="wide",
     )
     _ensure_nltk_resources()
-    _inject_editorial_theme()
 
     db = get_db_manager(DB_PATH)
     if not db.get_invoices_with_details() and not st.session_state.get("demo_cleared", False):
@@ -1002,6 +1098,10 @@ def main() -> None:
 
     snapshot = load_dashboard_snapshot(db)
     display_currency, usd_to_inr, live_anomaly_count = _render_sidebar(db, snapshot)
+    _inject_editorial_theme(
+        invoice_count=len(snapshot["cleaned_df"]),
+        display_currency=display_currency,
+    )
 
     tab1, tab2, tab3, tab4 = st.tabs([
         "Receipt Upload & Extract",
