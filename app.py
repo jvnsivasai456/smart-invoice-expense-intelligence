@@ -593,7 +593,7 @@ def _render_analytics_tab(
     k3.metric("Average Invoice", _format_money(avg_spend, display_currency, usd_to_inr))
     k4.metric("Flagged Anomalies", str(anomaly_count))
 
-    x_palette = ["#1D9BF0", "#00BA7C", "#F91880", "#FFD400", "#7856FF"]
+    x_palette = ["#3B6E9C", "#2E8B6E", "#B84A73", "#C29B2B", "#6353A6"]
     cat_agg = (
         filtered.groupby("category_name", as_index=False)
         .agg(spend=("display_total", "sum"), invoices=("invoice_id", "count"))
@@ -660,10 +660,10 @@ def _render_analytics_tab(
             trend_chart = (
                 alt.Chart(time_agg)
                 .mark_area(
-                    line={"color": "#1D9BF0", "strokeWidth": 2.5},
-                    color="#1D9BF0",
-                    opacity=0.22,
-                    point={"color": "#1D9BF0", "size": 55},
+                    line={"color": "#3B6E9C", "strokeWidth": 2.2},
+                    color="#3B6E9C",
+                    opacity=0.16,
+                    point={"color": "#3B6E9C", "size": 50},
                 )
                 .encode(
                     x=alt.X("date_str:T", title="Invoice Date"),
@@ -689,7 +689,7 @@ def _render_analytics_tab(
             )
             vend_chart = (
                 alt.Chart(vend_agg)
-                .mark_bar(cornerRadiusTopRight=6, cornerRadiusBottomRight=6, color="#1D9BF0")
+                .mark_bar(cornerRadiusTopRight=6, cornerRadiusBottomRight=6, color="#3B6E9C")
                 .encode(
                     x=alt.X("spend:Q", title=f"Spend ({symbol})"),
                     y=alt.Y("vendor_name:N", sort="-x", title="Vendor"),
@@ -911,7 +911,7 @@ def _inject_editorial_theme(
             width: 18px;
             height: 18px;
             border-radius: 9999px;
-            background: #1D9BF0;
+            background: #4A7CA8;
             color: #FFFFFF;
             font-size: 0.7rem;
             font-weight: 800;
@@ -931,9 +931,9 @@ def _inject_editorial_theme(
             display: inline-flex;
             align-items: center;
             gap: 0.35rem;
-            background: rgba(29, 155, 240, 0.1);
-            color: #1D9BF0;
-            border: 1px solid rgba(29, 155, 240, 0.25);
+            background: #EFF4F9;
+            color: #2E5A82;
+            border: 1px solid #D4E1ED;
             border-radius: 9999px;
             font-size: 0.76rem;
             font-weight: 700;
@@ -975,7 +975,7 @@ def _inject_editorial_theme(
         button[data-baseweb="tab"][aria-selected="true"] {{
             color: #0F1419 !important;
             font-weight: 700 !important;
-            box-shadow: inset 0 -3px 0 #1D9BF0 !important;
+            box-shadow: inset 0 -3px 0 #3B6E9C !important;
         }}
 
         /* X Feed / KPI Cards */
@@ -1008,14 +1008,15 @@ def _inject_editorial_theme(
         }}
         .stButton > button, .stDownloadButton > button {{
             border-radius: 9999px;
-            border: none;
-            font-weight: 700;
-            background-color: #1D9BF0;
-            color: #FFFFFF;
+            border: 1px solid #D2DEE9;
+            font-weight: 600;
+            background-color: #EEF4FA;
+            color: #244B6E;
             padding: 0.45rem 1.15rem;
         }}
         .stButton > button:hover, .stDownloadButton > button:hover {{
-            background-color: #1A8CD8;
+            background-color: #3B6E9C;
+            border-color: #3B6E9C;
             color: #FFFFFF;
         }}
         </style>
