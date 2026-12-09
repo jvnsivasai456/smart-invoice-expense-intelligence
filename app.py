@@ -49,6 +49,8 @@ from config import (
     ensure_directories,
     get_logger,
 )
+import db.auth as auth_mod
+from db.auth import AuthError, AuthManager
 from db.database import DatabaseError, DatabaseManager, Invoice, InvoiceItem
 from main import infer_category
 from ml.predict import ExpenseClassifier, PredictionError, PredictionResult
@@ -361,6 +363,11 @@ def _render_upload_tab(db: DatabaseManager, trie: VendorTrie) -> None:
         )
     with col_opt2:
         stage = st.selectbox("OCR Preprocessing Stage", ["deskewed", "thresholded"], index=0)
+
+    with st.expander("Scan with Mobile Camera"):
+        cam_photo = st.camera_input("Take a photo of your receipt")
+        if cam_photo is not None:
+            uploaded = cam_photo
 
     sample_paths = sorted(IMAGES_DIR.glob("*.png")) if IMAGES_DIR.is_dir() else []
     if sample_paths:
@@ -862,9 +869,15 @@ def _get_logo_data_uri() -> str | None:
 def _inject_editorial_theme(
     invoice_count: int = 0,
     display_currency: str = "INR",
+    username: str | None = None,
 ) -> None:
     """Apply Emerald Green & Metallic Gold palette and title matching the custom logo."""
     curr_label = "INR (₹)" if display_currency == "INR" else "USD ($)"
+    status_pill = (
+        f"@{username} &bull; {invoice_count} Invoices"
+        if username
+        else "Private Per-User Workspace"
+    )
     logo_uri = _get_logo_data_uri()
     logo_html = (
         f'<img src="{logo_uri}" class="x-logo-img" alt="Invoice & Expense Intelligence Logo" />'
@@ -1086,6 +1099,27 @@ def _inject_editorial_theme(
             border-radius: 10px !important;
             padding: 2px;
         }}
+        @media (max-width: 768px) {{
+            .block-container {{
+                padding-top: 3.75rem;
+                padding-left: 0.75rem;
+                padding-right: 0.75rem;
+            }}
+            .x-topbar {{
+                flex-direction: column;
+                align-items: flex-start;
+                padding: 0.8rem 1rem;
+            }}
+            div[data-testid="stTabs"] div[role="tablist"] {{
+                flex-wrap: wrap;
+            }}
+            div[data-testid="stTabs"] [role="tab"],
+            button[data-baseweb="tab"] {{
+                flex: 1 1 48% !important;
+                font-size: 0.82rem !important;
+                padding: 0.55rem 0.5rem !important;
+            }}
+        }}
         </style>
         <div class="x-topbar">
             <div class="x-brand">
@@ -1102,7 +1136,7 @@ def _inject_editorial_theme(
                 </div>
             </div>
             <div class="x-status-group">
-                <span class="x-pill">● {invoice_count} Invoices</span>
+                <span class="x-pill">● {status_pill}</span>
                 <span class="x-pill x-pill-neutral">{curr_label}</span>
             </div>
         </div>
@@ -1111,9 +1145,75 @@ def _inject_editorial_theme(
     )
 
 
-def _render_sidebar(db: DatabaseManager, snapshot: dict[str, Any]) -> tuple[str, float, int]:
-    """Render sidebar KPIs, currency selector, demo controls, and architecture summary."""
+def _clear_user_session_cache() -> None:
+    """Reset transient receipt/chat state on account login or logout."""
+    for key in ("chat_history", "last_analysis", "last_file_token"):
+        st.session_state.pop(key, None)
+
+
+def _render_auth_screen(auth: AuthManager) -> None:
+    """Render Sign In / Create Account tabs when no user is authenticated."""
+    _col_l, center_col, _col_r = st.columns([1, 1.4, 1])
+    with center_col:
+        with st.container(border=True):
+            st.subheader("Account Access")
+            st.caption("Each user gets a private, isolated SQLite ledger. User 1 cannot access User 2's data.")
+            login_tab, signup_tab = st.tabs(["Sign In", "Create Account"])
+
+            with login_tab:
+                with st.form("login_form"):
+                    u_in = st.text_input("Username", placeholder="e.g. user1")
+                    p_in = st.text_input("Password", type="password", placeholder="Enter password")
+                    login_btn = st.form_submit_button("Sign In", use_container_width=True)
+                    if login_btn:
+                        try:
+                            authed_user = auth.authenticate_user(u_in, p_in)
+                            _clear_user_session_cache()
+                            st.session_state["auth_user"] = authed_user
+                            st.rerun()
+                        except AuthError as exc:
+                            st.error(str(exc))
+
+            with signup_tab:
+                with st.form("signup_form"):
+                    new_u = st.text_input("Choose Username", placeholder="e.g. user1 (3-32 chars)")
+                    new_p = st.text_input("Create Password", type="password", placeholder="At least 4 characters")
+                    new_p2 = st.text_input("Confirm Password", type="password")
+                    seed_demo = st.checkbox("Start with 22 sample demo receipts", value=False)
+                    reg_btn = st.form_submit_button("Create Account", use_container_width=True)
+                    if reg_btn:
+                        if new_p != new_p2:
+                            st.error("Passwords do not match.")
+                        else:
+                            try:
+                                created_user = auth.register_user(new_u, new_p)
+                                user_db_file = auth_mod.get_user_db_path(created_user)
+                                user_db = get_db_manager(user_db_file)
+                                if seed_demo:
+                                    seed_demo_database(user_db)
+                                _clear_user_session_cache()
+                                st.session_state["auth_user"] = created_user
+                                st.success(f"Account '{created_user}' created!")
+                                st.rerun()
+                            except AuthError as exc:
+                                st.error(str(exc))
+
+
+def _render_sidebar(
+    db: DatabaseManager,
+    snapshot: dict[str, Any],
+    user_db_path: Path,
+    username: str,
+) -> tuple[str, float, int]:
+    """Render sidebar account info, KPIs, currency selector, and user DB controls."""
     with st.sidebar:
+        st.markdown(f"### Signed in as `@{username}`")
+        if st.button("Log Out", use_container_width=True):
+            _clear_user_session_cache()
+            st.session_state.pop("auth_user", None)
+            st.rerun()
+        st.divider()
+
         st.header("System Controls")
         currency_choice = st.radio(
             "Display Currency",
@@ -1145,33 +1245,32 @@ def _render_sidebar(db: DatabaseManager, snapshot: dict[str, Any]) -> tuple[str,
         )
 
         total_spend = float(df["total"].sum()) if not df.empty else 0.0
-        st.metric("Stored Invoices", len(df))
-        st.metric("Total Spend", _format_money(total_spend, display_currency, usd_to_inr))
+        st.metric("Your Invoices", len(df))
+        st.metric("Your Total Spend", _format_money(total_spend, display_currency, usd_to_inr))
         st.metric("Flagged Anomalies", anomaly_count)
 
         st.divider()
-        st.subheader("Demo Data")
-        if st.button("Load 22 Demo Receipts", use_container_width=True):
-            if DB_PATH.exists():
-                DB_PATH.unlink()
-            fresh_db = get_db_manager(DB_PATH)
+        st.subheader("Your Ledger Data")
+        if st.button("Load 22 Sample Receipts", use_container_width=True):
+            db.close()
+            if user_db_path.exists():
+                user_db_path.unlink()
+            fresh_db = get_db_manager(user_db_path)
             count = seed_demo_database(fresh_db)
-            st.session_state["demo_cleared"] = False
-            st.success(f"Loaded {count} sample receipts.")
+            st.success(f"Loaded {count} sample receipts into @{username}.")
             st.rerun()
 
-        if st.button("Clear Database", use_container_width=True):
-            if DB_PATH.exists():
-                DB_PATH.unlink()
-            get_db_manager(DB_PATH)
-            st.session_state["demo_cleared"] = True
-            st.info("Database cleared.")
+        if st.button("Clear My Data", use_container_width=True):
+            db.close()
+            if user_db_path.exists():
+                user_db_path.unlink()
+            get_db_manager(user_db_path)
+            st.info(f"Cleared @{username}'s database.")
             st.rerun()
 
         st.divider()
         st.caption(
-            "Pipeline: OpenCV -> Tesseract OCR -> NLTK Extraction -> "
-            "TF-IDF/LogReg -> SciPy Anomalies -> SQLite"
+            f"Isolated Ledger: @{username} | OpenCV + Tesseract + NLTK + ML + SciPy + SQLite"
         )
     return display_currency, float(usd_to_inr), anomaly_count
 
@@ -1185,16 +1284,29 @@ def main() -> None:
         layout="wide",
     )
     _ensure_nltk_resources()
+    ensure_directories()
 
-    db = get_db_manager(DB_PATH)
-    if not db.get_invoices_with_details() and not st.session_state.get("demo_cleared", False):
-        seed_demo_database(db)
+    auth = AuthManager(db_path=auth_mod.AUTH_DB_PATH)
+    current_user: str | None = st.session_state.get("auth_user")
 
+    if not current_user:
+        _inject_editorial_theme(invoice_count=0, display_currency="INR", username=None)
+        _render_auth_screen(auth)
+        return
+
+    user_db_path = auth_mod.get_user_db_path(current_user)
+    db = get_db_manager(user_db_path)
     snapshot = load_dashboard_snapshot(db)
-    display_currency, usd_to_inr, live_anomaly_count = _render_sidebar(db, snapshot)
+    display_currency, usd_to_inr, live_anomaly_count = _render_sidebar(
+        db,
+        snapshot,
+        user_db_path=user_db_path,
+        username=current_user,
+    )
     _inject_editorial_theme(
         invoice_count=len(snapshot["cleaned_df"]),
         display_currency=display_currency,
+        username=current_user,
     )
 
     tab1, tab2, tab3, tab4 = st.tabs([

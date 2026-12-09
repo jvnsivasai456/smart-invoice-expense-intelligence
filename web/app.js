@@ -1,8 +1,8 @@
 /* Invoice & Expense Intelligence — User-Friendly PWA Client */
 (() => {
   const STATE = {
-    workspaceId: localStorage.getItem("expenseiq_ws") || "demo",
-    personalId: localStorage.getItem("expenseiq_personal_id") || "",
+    token: localStorage.getItem("expenseiq_token") || "",
+    username: localStorage.getItem("expenseiq_user") || "",
     currency: localStorage.getItem("expenseiq_currency") || "INR",
     usdToInr: parseFloat(localStorage.getItem("expenseiq_rate") || "84.0") || 84.0,
     monthlyBudgetUsd: parseFloat(localStorage.getItem("expenseiq_budget_usd") || "2500.0") || 2500.0,
@@ -12,16 +12,6 @@
     dashboardData: null,
     searchQuery: "",
   };
-
-  if (!STATE.personalId) {
-    const rand = Math.random().toString(36).slice(2, 10);
-    STATE.personalId = `usr_${rand}`;
-    localStorage.setItem("expenseiq_personal_id", STATE.personalId);
-  }
-
-  function activeWorkspaceHeader() {
-    return STATE.workspaceId === "personal" ? STATE.personalId : STATE.workspaceId;
-  }
 
   function showToast(message, type = "ok") {
     const box = document.getElementById("toastContainer");
@@ -34,8 +24,14 @@
 
   async function apiFetch(url, options = {}) {
     const headers = new Headers(options.headers || {});
-    headers.set("X-Workspace-Id", activeWorkspaceHeader());
+    if (STATE.token) {
+      headers.set("Authorization", `Bearer ${STATE.token}`);
+    }
     const resp = await fetch(url, { ...options, headers });
+    if (resp.status === 401 && !url.startsWith("/api/auth/")) {
+      setSignedOutState();
+      throw new Error("Please sign in to continue.");
+    }
     if (!resp.ok) {
       let msg = `Something went wrong (${resp.status})`;
       try {
@@ -86,72 +82,119 @@
     if (e.target.id === "modalBackdrop") closeModal();
   });
 
-  function updateWorkspaceBadge() {
-    const labelEl = document.getElementById("workspaceBadgeText");
-    if (STATE.workspaceId === "demo") labelEl.textContent = "Demo Ledger";
-    else if (STATE.workspaceId === "personal") labelEl.textContent = "My Private Ledger";
-    else labelEl.textContent = STATE.workspaceId;
+  function setSignedOutState() {
+    STATE.token = "";
+    STATE.username = "";
+    STATE.lastAnalysis = null;
+    STATE.dashboardData = null;
+    localStorage.removeItem("expenseiq_token");
+    localStorage.removeItem("expenseiq_user");
+    document.getElementById("authSection").classList.remove("hidden");
+    document.getElementById("appWorkspace").classList.add("hidden");
+    document.getElementById("userBadgePill").classList.add("hidden");
+    document.getElementById("logoutBtn").classList.add("hidden");
+    document.getElementById("analysisContainer").classList.add("hidden");
   }
 
-  function openWorkspaceModal() {
-    openModal(
-      "Choose Ledger",
-      `<div class="ws-option ${STATE.workspaceId === "demo" ? "active" : ""}" data-ws="demo">
-         <div>
-           <strong>Demo Ledger (Shared)</strong>
-           <div class="muted">Preloaded with 22 sample receipts to explore</div>
-         </div>
-         <span>${STATE.workspaceId === "demo" ? "✓ Active" : "Select"}</span>
-       </div>
-       <div class="ws-option ${STATE.workspaceId === "personal" ? "active" : ""}" data-ws="personal">
-         <div>
-           <strong>My Private Ledger</strong>
-           <div class="muted">Private to you (${escapeHtml(STATE.personalId)})</div>
-         </div>
-         <span>${STATE.workspaceId === "personal" ? "✓ Active" : "Select"}</span>
-       </div>
-       <div style="margin-top:0.85rem; padding-top:0.75rem; border-top:1px solid var(--border);">
-         <label style="font-size:0.8rem; font-weight:700; color:var(--muted);">Or Open Shared / Custom Code</label>
-         <div class="sample-row" style="margin-top:0.4rem;">
-           <input id="customWsInput" type="text" class="input-control" placeholder="e.g. family-2026" value="${
-             STATE.workspaceId !== "demo" && STATE.workspaceId !== "personal" ? escapeHtml(STATE.workspaceId) : ""
-           }" />
-           <button id="joinWsBtn" type="button" class="btn-primary btn-sm">Open</button>
-         </div>
-       </div>`
-    );
+  function setSignedInState(username, token) {
+    STATE.username = username;
+    STATE.token = token;
+    localStorage.setItem("expenseiq_token", token);
+    localStorage.setItem("expenseiq_user", username);
+    document.getElementById("authSection").classList.add("hidden");
+    document.getElementById("appWorkspace").classList.remove("hidden");
+    const pill = document.getElementById("userBadgePill");
+    pill.textContent = `@${username}`;
+    pill.classList.remove("hidden");
+    document.getElementById("logoutBtn").classList.remove("hidden");
+    document.getElementById("authError").classList.add("hidden");
+    resetChatGreeting();
+    loadSampleList();
+    refreshDashboard();
+  }
 
-    document.querySelectorAll(".ws-option").forEach((el) => {
-      el.addEventListener("click", () => {
-        STATE.workspaceId = el.dataset.ws;
-        localStorage.setItem("expenseiq_ws", STATE.workspaceId);
-        updateWorkspaceBadge();
-        closeModal();
-        resetChatGreeting();
-        refreshDashboard();
-        showToast(`Switched to ${STATE.workspaceId === "demo" ? "Demo Ledger" : "My Private Ledger"}`);
-      });
+  function setupAuthAndTopbar() {
+    const showLogin = document.getElementById("showLoginTab");
+    const showReg = document.getElementById("showRegisterTab");
+    const loginForm = document.getElementById("loginForm");
+    const regForm = document.getElementById("registerForm");
+    const errBox = document.getElementById("authError");
+
+    showLogin.addEventListener("click", () => {
+      showLogin.classList.add("active");
+      showReg.classList.remove("active");
+      loginForm.classList.remove("hidden");
+      regForm.classList.add("hidden");
+      errBox.classList.add("hidden");
     });
 
-    document.getElementById("joinWsBtn").addEventListener("click", () => {
-      const code = document.getElementById("customWsInput").value.trim();
-      if (!/^[a-zA-Z0-9_-]{3,48}$/.test(code)) {
-        showToast("Use 3-48 letters, numbers, dashes, or underscores.", "error");
+    showReg.addEventListener("click", () => {
+      showReg.classList.add("active");
+      showLogin.classList.remove("active");
+      regForm.classList.remove("hidden");
+      loginForm.classList.add("hidden");
+      errBox.classList.add("hidden");
+    });
+
+    loginForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      errBox.classList.add("hidden");
+      try {
+        const resp = await apiFetch("/api/auth/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            username: document.getElementById("loginUsername").value.trim(),
+            password: document.getElementById("loginPassword").value,
+          }),
+        });
+        const data = await resp.json();
+        loginForm.reset();
+        setSignedInState(data.username, data.token);
+        showToast(`Signed in as @${data.username}`);
+      } catch (err) {
+        errBox.textContent = err.message;
+        errBox.classList.remove("hidden");
+      }
+    });
+
+    regForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      errBox.classList.add("hidden");
+      const pw1 = document.getElementById("regPassword").value;
+      const pw2 = document.getElementById("regPassword2").value;
+      if (pw1 !== pw2) {
+        errBox.textContent = "Passwords do not match.";
+        errBox.classList.remove("hidden");
         return;
       }
-      STATE.workspaceId = code;
-      localStorage.setItem("expenseiq_ws", code);
-      updateWorkspaceBadge();
-      closeModal();
-      resetChatGreeting();
-      refreshDashboard();
-      showToast(`Opened ledger "${code}"`);
+      try {
+        const resp = await apiFetch("/api/auth/register", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            username: document.getElementById("regUsername").value.trim(),
+            password: pw1,
+            seed_demo: document.getElementById("regSeedDemo").checked,
+          }),
+        });
+        const data = await resp.json();
+        regForm.reset();
+        setSignedInState(data.username, data.token);
+        showToast(`Welcome @${data.username}!`);
+      } catch (err) {
+        errBox.textContent = err.message;
+        errBox.classList.remove("hidden");
+      }
     });
-  }
 
-  function setupTopbarControls() {
-    updateWorkspaceBadge();
-    document.getElementById("workspaceBtn").addEventListener("click", openWorkspaceModal);
+    document.getElementById("logoutBtn").addEventListener("click", async () => {
+      try {
+        await apiFetch("/api/auth/logout", { method: "POST" });
+      } catch (_) {}
+      setSignedOutState();
+      showToast("Signed out");
+    });
 
     const currBtn = document.getElementById("currencyToggle");
     const syncCurrBtn = () => {
@@ -162,7 +205,7 @@
       STATE.currency = STATE.currency === "INR" ? "USD" : "INR";
       localStorage.setItem("expenseiq_currency", STATE.currency);
       syncCurrBtn();
-      refreshDashboard();
+      if (STATE.token) refreshDashboard();
       showToast(`Display currency set to ${STATE.currency}`);
     });
 
@@ -560,7 +603,7 @@
 
   function renderDashboard(data) {
     const sym = data.symbol || "₹";
-    const isEmptyPrivate = STATE.workspaceId !== "demo" && data.kpis.invoice_count === 0 && !STATE.searchQuery;
+    const isEmptyPrivate = data.kpis.invoice_count === 0 && !STATE.searchQuery;
     document.getElementById("emptyOnboardingBanner").classList.toggle("hidden", !isEmptyPrivate);
 
     document.getElementById("kpiTotalSpend").textContent = fmtMoney(data.kpis.total_spend);
@@ -1004,8 +1047,13 @@
   });
 
   // Boot
-  setupTopbarControls();
-  resetChatGreeting();
-  loadSampleList();
-  refreshDashboard();
+  setupAuthAndTopbar();
+  if (STATE.token) {
+    apiFetch("/api/auth/me")
+      .then((r) => r.json())
+      .then((me) => setSignedInState(me.username, STATE.token))
+      .catch(() => setSignedOutState());
+  } else {
+    setSignedOutState();
+  }
 })();

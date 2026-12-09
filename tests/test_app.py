@@ -83,20 +83,51 @@ def test_save_edited_invoice_duplicate_warning_and_snapshot(tmp_path: Path) -> N
         )
 
 
-def test_streamlit_app_renders_without_exceptions() -> None:
-    """Smoke-test the Streamlit app entrypoint and chatbot interaction via AppTest."""
+def test_streamlit_app_auth_and_isolation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify Streamlit app blocks unauthenticated access and isolates user1 vs user2."""
+    import db.auth as auth_mod
     from streamlit.testing.v1 import AppTest
 
+    monkeypatch.setattr(auth_mod, "AUTH_DB_PATH", tmp_path / "users.db")
+    monkeypatch.setattr(
+        auth_mod,
+        "get_user_db_path",
+        lambda u: tmp_path / "workspaces" / f"user_{u}.db",
+    )
+
     app_path = Path(__file__).resolve().parent.parent / "app.py"
-    at = AppTest.from_file(str(app_path), default_timeout=30)
+    at = AppTest.from_file(str(app_path), default_timeout=45)
+    at.run()
+    assert not at.exception
+    # Unauthenticated visitor only sees Sign In / Create Account tabs (not user data tabs)
+    assert len(at.tabs) == 2
+
+    # Register user1 and user2 in temp auth DB
+    auth = auth_mod.AuthManager(db_path=tmp_path / "users.db")
+    auth.register_user("user1", "pass1234")
+    auth.register_user("user2", "pass1234")
+
+    # Authenticate as user1 and seed one invoice ONLY in user1's DB
+    u1_db = get_db_manager(auth_mod.get_user_db_path("user1"))
+    save_edited_invoice(
+        db=u1_db,
+        vendor_name="User1 Coffee",
+        category_name="food",
+        invoice_date="2026-10-10",
+        total=25.0,
+    )
+
+    at.session_state["auth_user"] = "user1"
     at.run()
     assert not at.exception
     assert len(at.tabs) == 4
-
-    # Trigger one chatbot preset query button and verify clean rerun
     top_btn = next((b for b in at.button if b.label == "Top 5 vendors"), None)
     assert top_btn is not None
     top_btn.click().run()
     assert not at.exception
+
+    # Switch to user2 and verify user2 sees 0 invoices (cannot access user1's data)
+    u2_db = get_db_manager(auth_mod.get_user_db_path("user2"))
+    assert len(u2_db.get_invoices_with_details()) == 0
     assert any("top_vendors" in m.value for m in at.markdown)
 

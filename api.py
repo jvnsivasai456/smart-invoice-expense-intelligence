@@ -42,7 +42,6 @@ from config import (
     ANOMALY_IQR_MULTIPLIER,
     ANOMALY_ZSCORE_THRESHOLD,
     ASSETS_DIR,
-    DB_PATH,
     DEFAULT_CATEGORIES,
     DEFAULT_CURRENCY,
     EDA_TOP_VENDORS_N,
@@ -56,6 +55,7 @@ from config import (
     get_logger,
     resolve_tesseract_cmd,
 )
+from db.auth import AUTH_DB_PATH, AuthError, AuthManager, get_user_db_path
 from db.database import DatabaseError, DatabaseManager, Invoice, InvoiceItem
 from main import infer_category
 from ml.predict import ExpenseClassifier, PredictionError, PredictionResult
@@ -65,9 +65,23 @@ from vision.preprocess import PreprocessingError, preprocess_image
 
 logger = get_logger(__name__)
 
-_WORKSPACE_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{3,48}$")
 DEFAULT_USD_TO_INR: float = 84.0
 SUPPORTED_CURRENCIES: tuple[str, ...] = ("INR", "USD", "EUR", "GBP", "JPY", "CAD", "AUD")
+
+
+class AuthRegisterRequest(BaseModel):
+    """Request body for new user account creation."""
+
+    username: str = Field(..., min_length=3, max_length=32)
+    password: str = Field(..., min_length=4, max_length=128)
+    seed_demo: bool = False
+
+
+class AuthLoginRequest(BaseModel):
+    """Request body for user login."""
+
+    username: str = Field(..., min_length=1, max_length=32)
+    password: str = Field(..., min_length=1, max_length=128)
 
 
 class LineItemPayload(BaseModel):
@@ -159,19 +173,6 @@ def ensure_nltk_ready() -> None:
                 logger.warning("Could not download NLTK package %r: %s", pkg, exc)
 
 
-def sanitize_workspace_id(raw_id: str | None) -> str:
-    """Validate and sanitize a user workspace identifier."""
-    cleaned = (raw_id or "demo").strip()
-    if not cleaned:
-        return "demo"
-    if not _WORKSPACE_ID_RE.fullmatch(cleaned):
-        raise HTTPException(
-            status_code=400,
-            detail="Invalid workspace ID. Use 3-48 alphanumeric, dash, or underscore characters.",
-        )
-    return cleaned
-
-
 def seed_workspace_db(db: DatabaseManager, labels_dir: Path = LABELS_DIR) -> int:
     """Populate a workspace SQLite DB with built-in demo receipts and anomaly flags."""
     if not labels_dir.is_dir():
@@ -229,26 +230,26 @@ def seed_workspace_db(db: DatabaseManager, labels_dir: Path = LABELS_DIR) -> int
     return inserted
 
 
-def get_workspace_db(workspace_id: str | None) -> tuple[str, DatabaseManager]:
-    """Resolve and initialize an isolated SQLite DatabaseManager for the workspace."""
+def get_user_db(username: str) -> DatabaseManager:
+    """Resolve and initialize an isolated SQLite DatabaseManager for an authenticated user."""
     ensure_directories()
     WORKSPACES_DIR.mkdir(parents=True, exist_ok=True)
-    ws = sanitize_workspace_id(workspace_id)
-    if ws == "demo":
-        db_path = DB_PATH
-        is_new = not db_path.exists()
-        db = DatabaseManager(db_path=db_path)
-        if is_new or not db.get_invoices_with_details():
-            db.initialize(seed_categories=True)
-            seed_workspace_db(db)
-        return ws, db
-
-    db_path = WORKSPACES_DIR / f"{ws}.db"
+    db_path = get_user_db_path(username, workspaces_dir=WORKSPACES_DIR)
     is_new = not db_path.exists()
     db = DatabaseManager(db_path=db_path)
     if is_new:
         db.initialize(seed_categories=True)
-    return ws, db
+    return db
+
+
+def _extract_bearer_token(authorization: str | None) -> str | None:
+    """Extract bearer token string from HTTP Authorization header."""
+    if not authorization:
+        return None
+    parts = authorization.strip().split(None, 1)
+    if len(parts) == 2 and parts[0].lower() == "bearer":
+        return parts[1].strip()
+    return None
 
 
 def _encode_image_data_uri(image: Any) -> str:
@@ -311,8 +312,8 @@ def _filter_records(
     return df
 
 
-def create_app() -> FastAPI:
-    """Construct and configure the FastAPI + PWA application."""
+def create_app(auth_db_path: Path | str = AUTH_DB_PATH) -> FastAPI:
+    """Construct and configure the FastAPI + PWA application with per-user auth."""
     application = FastAPI(
         title="Invoice & Expense Intelligence API",
         version="1.0.0",
@@ -331,6 +332,17 @@ def create_app() -> FastAPI:
     ASSETS_DIR.mkdir(parents=True, exist_ok=True)
     WEB_DIR.mkdir(parents=True, exist_ok=True)
     WORKSPACES_DIR.mkdir(parents=True, exist_ok=True)
+    auth = AuthManager(db_path=auth_db_path)
+
+    def require_user_db(authorization: str | None) -> tuple[str, DatabaseManager]:
+        token = _extract_bearer_token(authorization)
+        username = auth.verify_session(token)
+        if username is None:
+            raise HTTPException(
+                status_code=401,
+                detail="Authentication required. Please sign in to access your private ledger.",
+            )
+        return username, get_user_db(username)
 
     application.mount("/assets", StaticFiles(directory=str(ASSETS_DIR)), name="assets")
     application.mount("/static", StaticFiles(directory=str(WEB_DIR)), name="static")
@@ -371,6 +383,40 @@ def create_app() -> FastAPI:
             "currencies": list(SUPPORTED_CURRENCIES),
         }
 
+    @application.post("/api/auth/register")
+    def register_account(req: AuthRegisterRequest) -> dict[str, Any]:
+        try:
+            username = auth.register_user(req.username, req.password)
+        except AuthError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        db = get_user_db(username)
+        if req.seed_demo:
+            seed_workspace_db(db)
+        token = auth.create_session(username)
+        return {"username": username, "token": token}
+
+    @application.post("/api/auth/login")
+    def login_account(req: AuthLoginRequest) -> dict[str, Any]:
+        try:
+            username = auth.authenticate_user(req.username, req.password)
+        except AuthError as exc:
+            raise HTTPException(status_code=401, detail=str(exc)) from exc
+        token = auth.create_session(username)
+        return {"username": username, "token": token}
+
+    @application.post("/api/auth/logout")
+    def logout_account(authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        token = _extract_bearer_token(authorization)
+        auth.revoke_session(token)
+        return {"logged_out": True}
+
+    @application.get("/api/auth/me")
+    def whoami(authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        username = auth.verify_session(_extract_bearer_token(authorization))
+        if username is None:
+            raise HTTPException(status_code=401, detail="Not authenticated.")
+        return {"username": username, "authenticated": True}
+
     @application.get("/api/samples")
     def list_sample_receipts() -> dict[str, Any]:
         samples = sorted(p.name for p in IMAGES_DIR.glob("*.png")) if IMAGES_DIR.is_dir() else []
@@ -379,25 +425,25 @@ def create_app() -> FastAPI:
     @application.post("/api/workspaces/reset")
     def reset_workspace(
         req: WorkspaceResetRequest,
-        x_workspace_id: str | None = Header(default="demo"),
+        authorization: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        ws, db = get_workspace_db(x_workspace_id)
+        username, db = require_user_db(authorization)
         db.close()
-        target_path = DB_PATH if ws == "demo" else (WORKSPACES_DIR / f"{ws}.db")
+        target_path = get_user_db_path(username, workspaces_dir=WORKSPACES_DIR)
         if target_path.exists():
             target_path.unlink()
         fresh = DatabaseManager(db_path=target_path)
         fresh.initialize(seed_categories=True)
         inserted = seed_workspace_db(fresh) if req.seed else 0
-        return {"workspace_id": ws, "seeded": req.seed, "invoice_count": inserted}
+        return {"username": username, "seeded": req.seed, "invoice_count": inserted}
 
     @application.get("/api/vendors/autocomplete")
     def autocomplete_vendors(
         prefix: str = Query(default="", max_length=60),
         limit: int = Query(default=6, ge=1, le=20),
-        x_workspace_id: str | None = Header(default="demo"),
+        authorization: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        _, db = get_workspace_db(x_workspace_id)
+        _, db = require_user_db(authorization)
         trie = VendorTrie()
         for v in db.list_vendors():
             trie.insert(v.name)
@@ -409,9 +455,9 @@ def create_app() -> FastAPI:
         file: UploadFile | None = File(default=None),
         sample_name: str | None = Form(default=None),
         preprocess_stage: str = Form(default="deskewed"),
-        x_workspace_id: str | None = Header(default="demo"),
+        authorization: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        _, db = get_workspace_db(x_workspace_id)
+        _, db = require_user_db(authorization)
         if preprocess_stage not in ("deskewed", "thresholded"):
             raise HTTPException(status_code=400, detail="preprocess_stage must be 'deskewed' or 'thresholded'.")
 
@@ -485,9 +531,9 @@ def create_app() -> FastAPI:
     @application.post("/api/receipts")
     def save_receipt(
         req: SaveInvoiceRequest,
-        x_workspace_id: str | None = Header(default="demo"),
+        authorization: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        ws, db = get_workspace_db(x_workspace_id)
+        ws, db = require_user_db(authorization)
         existing = db.get_invoices_with_details()
         detector = DuplicateDetector()
         for row in existing:
@@ -537,9 +583,9 @@ def create_app() -> FastAPI:
     def update_invoice_endpoint(
         invoice_id: int,
         req: UpdateInvoiceRequest,
-        x_workspace_id: str | None = Header(default="demo"),
+        authorization: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        ws, db = get_workspace_db(x_workspace_id)
+        ws, db = require_user_db(authorization)
         existing = db.get_invoice(invoice_id)
         if existing is None:
             raise HTTPException(status_code=404, detail=f"Invoice #{invoice_id} not found.")
@@ -571,9 +617,9 @@ def create_app() -> FastAPI:
     @application.delete("/api/invoices/{invoice_id}")
     def delete_invoice(
         invoice_id: int,
-        x_workspace_id: str | None = Header(default="demo"),
+        authorization: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        ws, db = get_workspace_db(x_workspace_id)
+        ws, db = require_user_db(authorization)
         deleted = db.delete_invoice(invoice_id)
         if not deleted:
             raise HTTPException(status_code=404, detail=f"Invoice #{invoice_id} not found.")
@@ -591,9 +637,9 @@ def create_app() -> FastAPI:
         zscore_threshold: float = Query(default=ANOMALY_ZSCORE_THRESHOLD, ge=1.0, le=5.0),
         iqr_multiplier: float = Query(default=ANOMALY_IQR_MULTIPLIER, ge=0.5, le=4.0),
         hypothesis_test: str = Query(default="kruskal"),
-        x_workspace_id: str | None = Header(default="demo"),
+        authorization: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        ws, db = get_workspace_db(x_workspace_id)
+        ws, db = require_user_db(authorization)
         curr = "INR" if currency.upper() == "INR" else "USD"
         symbol = "₹" if curr == "INR" else "$"
         details = db.get_invoices_with_details()
@@ -790,9 +836,9 @@ def create_app() -> FastAPI:
         category: str | None = Query(default=None),
         vendor: str | None = Query(default=None),
         anomalies_only: bool = Query(default=False),
-        x_workspace_id: str | None = Header(default="demo"),
+        authorization: str | None = Header(default=None),
     ) -> Response:
-        _, db = get_workspace_db(x_workspace_id)
+        _, db = require_user_db(authorization)
         curr = "INR" if currency.upper() == "INR" else "USD"
         details = db.get_invoices_with_details()
         filtered = _filter_records(
@@ -834,9 +880,9 @@ def create_app() -> FastAPI:
     @application.post("/api/anomalies/persist")
     def persist_workspace_anomalies(
         req: AnomalyPersistRequest,
-        x_workspace_id: str | None = Header(default="demo"),
+        authorization: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        ws, db = get_workspace_db(x_workspace_id)
+        ws, db = require_user_db(authorization)
         test_name = req.hypothesis_test if req.hypothesis_test in ("kruskal", "anova") else "kruskal"
         report = run_anomaly_detection(
             db,
@@ -857,9 +903,9 @@ def create_app() -> FastAPI:
     @application.post("/api/chat")
     def query_chatbot(
         req: ChatRequest,
-        x_workspace_id: str | None = Header(default="demo"),
+        authorization: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        ws, db = get_workspace_db(x_workspace_id)
+        ws, db = require_user_db(authorization)
         bot = ExpenseChatbot(db=db)
         resp = bot.ask(req.query)
         answer = _localize_bot_currency(resp.answer, req.currency, req.usd_to_inr)
