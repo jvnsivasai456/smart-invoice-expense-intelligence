@@ -8,6 +8,7 @@ htmlcov/
 *.egg-info/
 dist/
 build/
+firebase_public/
 
 # Virtual environments
 .venv/

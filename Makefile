@@ -1,6 +1,6 @@
 PYTHON ?= python
 
-.PHONY: setup install nltk-data init-db train run test dashboard pwa clean
+.PHONY: setup install nltk-data init-db train run test dashboard pwa firebase-prep clean
 
 setup: install nltk-data init-db train
 	@echo "Setup complete. Run 'make test' or 'make dashboard'."
@@ -30,6 +30,9 @@ dashboard:
 
 pwa:
 	$(PYTHON) -m uvicorn api:app --host 0.0.0.0 --port 8000 --reload
+
+firebase-prep:
+	$(PYTHON) -c "import shutil, pathlib; dst=pathlib.Path('firebase_public'); shutil.rmtree(dst, ignore_errors=True); shutil.copytree('web', dst); shutil.copytree('web', dst/'static'); shutil.copytree('assets', dst/'assets')"
 
 clean:
 	$(PYTHON) -c "import shutil, pathlib; [shutil.rmtree(p, ignore_errors=True) for p in pathlib.Path('.').rglob('__pycache__')]"
