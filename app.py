@@ -811,7 +811,6 @@ def _render_chatbot_tab(
     if "chat_history" not in st.session_state:
         st.session_state["chat_history"] = []
 
-    quick_cols = st.columns(4)
     presets = [
         "How much did I spend on travel in October?",
         "Top 5 vendors",
@@ -819,8 +818,11 @@ def _render_chatbot_tab(
         "Monthly spending summary",
     ]
     selected_prompt: str | None = None
+    row1 = st.columns(2)
+    row2 = st.columns(2)
+    chip_slots = [row1[0], row1[1], row2[0], row2[1]]
     for idx, label in enumerate(presets):
-        if quick_cols[idx].button(label):
+        if chip_slots[idx].button(label, use_container_width=True):
             selected_prompt = label
 
     user_prompt = st.chat_input("Ask about spending, categories, vendors, or anomalies...")
@@ -834,8 +836,17 @@ def _render_chatbot_tab(
             {"role": "assistant", "content": f"**[{resp.intent}]** {formatted_answer}"}
         )
 
+    assets_dir = Path(__file__).resolve().parent / "assets"
+    user_avatar = assets_dir / "user_avatar.png"
+    bot_avatar = assets_dir / "logo.png"
+
     for msg in st.session_state["chat_history"]:
-        with st.chat_message(msg["role"]):
+        avatar_arg: str | None = None
+        if msg["role"] == "user" and user_avatar.is_file():
+            avatar_arg = str(user_avatar)
+        elif msg["role"] == "assistant" and bot_avatar.is_file():
+            avatar_arg = str(bot_avatar)
+        with st.chat_message(msg["role"], avatar=avatar_arg):
             st.markdown(msg["content"])
 
 
@@ -1060,6 +1071,20 @@ def _inject_editorial_theme(
             background-color: #116949;
             border-color: #116949;
             color: #FFFFFF;
+        }}
+        div[data-testid="stChatMessage"] {{
+            background: #FFFFFF;
+            border: 1px solid #D4E2DB;
+            border-radius: 14px;
+            padding: 0.75rem 1rem;
+            margin-bottom: 0.65rem;
+        }}
+        div[data-testid="stChatMessageAvatarAssistant"],
+        div[data-testid="stChatMessageAvatarUser"] {{
+            background: #FFFFFF !important;
+            border: 1px solid #D4E2DB;
+            border-radius: 10px !important;
+            padding: 2px;
         }}
         </style>
         <div class="x-topbar">
