@@ -1,9 +1,14 @@
+<img src="assets/logo.png" width="76" align="right" alt="Invoice & Expense Intelligence Logo">
+
 # Smart Invoice & Expense Intelligence System
 
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-Streamlit%20Cloud-116949?logo=streamlit&logoColor=white)](https://smart-invoice-expense-intelligence-jb749dlzendazkrxgdyoev.streamlit.app/)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Tests: Pytest](https://img.shields.io/badge/tests-99%20passed-brightgreen.svg)](tests/)
-[![Dashboard: Streamlit](https://img.shields.io/badge/dashboard-Streamlit-red.svg)](app.py)
+[![Dashboard: Streamlit](https://img.shields.io/badge/dashboard-Streamlit-116949.svg)](https://smart-invoice-expense-intelligence-jb749dlzendazkrxgdyoev.streamlit.app/)
+
+> **Live Web App:** https://smart-invoice-expense-intelligence-jb749dlzendazkrxgdyoev.streamlit.app/
 
 An end-to-end Python document intelligence, machine learning, statistical anomaly detection, and analytics platform that transforms messy, unformatted receipt and invoice images into structured relational database records, identifies suspicious spending, and answers plain-English financial queries through an interactive Streamlit dashboard and an NLTK chatbot.
 
@@ -174,8 +179,8 @@ make setup
 ### Manual Step-by-Step Setup
 1. **Clone the repository:**
    ```bash
-   git clone https://github.com/your-username/invoice-intelligence.git
-   cd invoice-intelligence
+   git clone https://github.com/jvnsivasai456/smart-invoice-expense-intelligence.git
+   cd smart-invoice-expense-intelligence
    ```
 
 2. **Create and activate a virtual environment:**
@@ -226,7 +231,12 @@ python evaluate.py
 ```
 This updates `metrics.json`, `docs/metrics.md`, and renders `docs/confusion_matrix.png`.
 
-### Launch the Streamlit Web Application
+### Live Deployed Application
+Open the hosted Streamlit Community Cloud dashboard directly in your browser (preloaded with 22 sample receipts, `INR (₹)` / `USD ($)` currency toggle, interactive Altair analytics, SciPy anomaly auditing, and natural-language chatbot):
+
+- **Live App URL:** https://smart-invoice-expense-intelligence-jb749dlzendazkrxgdyoev.streamlit.app/
+
+### Launch the Streamlit Web Application Locally
 ```bash
 streamlit run app.py
 # Or via Makefile:
