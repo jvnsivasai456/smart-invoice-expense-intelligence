@@ -43,51 +43,64 @@
       </div>
     </header>
 
-    <!-- Login / Sign Up Gate -->
+    <!-- X-Style Split Login / Sign Up Gate -->
     <section id="authSection" class="auth-gate">
-      <div class="card auth-card">
-        <h2>Sign In to Your Ledger</h2>
-        <p class="muted" style="margin-bottom:0.9rem;">
-          Private per-user accounts — User 1 can only view and manage User 1's expenses.
-        </p>
-        <div class="auth-mode-tabs">
-          <button id="showLoginTab" type="button" class="auth-tab active">Sign In</button>
-          <button id="showRegisterTab" type="button" class="auth-tab">Create Account</button>
+      <div class="auth-split">
+        <div class="auth-brand-col">
+          <div class="auth-logo-box">
+            <img src="/assets/logo.png" alt="Logo" class="auth-big-logo" />
+          </div>
+          <div class="brand-title" style="font-size:1.55rem;">Invoice <span class="amp">&amp;</span> Expense</div>
+          <div class="brand-sub" style="font-size:0.85rem;">INTELLIGENCE</div>
+          <p class="muted" style="margin-top:0.65rem;">Smart Receipt OCR &bull; Expense Analytics &bull; Anomaly Alerts</p>
         </div>
 
-        <form id="loginForm" class="auth-form">
-          <div class="form-field">
-            <label>Username</label>
-            <input id="loginUsername" type="text" class="input-control" placeholder="e.g. user1" required />
-          </div>
-          <div class="form-field">
-            <label>Password</label>
-            <input id="loginPassword" type="password" class="input-control" placeholder="Enter password" required />
-          </div>
-          <button type="submit" class="btn-primary" style="width:100%;">Sign In</button>
-        </form>
+        <div class="auth-form-col">
+          <h2 class="auth-headline">Track every rupee.</h2>
+          <p class="muted" style="margin-bottom:1rem;">Sign in or create your private ledger today.</p>
 
-        <form id="registerForm" class="auth-form hidden">
-          <div class="form-field">
-            <label>Choose Username</label>
-            <input id="regUsername" type="text" class="input-control" placeholder="e.g. user1 (3-32 chars)" required />
-          </div>
-          <div class="form-field">
-            <label>Password</label>
-            <input id="regPassword" type="password" class="input-control" placeholder="At least 4 characters" required />
-          </div>
-          <div class="form-field">
-            <label>Confirm Password</label>
-            <input id="regPassword2" type="password" class="input-control" placeholder="Re-enter password" required />
-          </div>
-          <label class="checkbox-label">
-            <input id="regSeedDemo" type="checkbox" />
-            Start with 22 sample demo receipts
-          </label>
-          <button type="submit" class="btn-primary" style="width:100%;">Create Account</button>
-        </form>
+          <div class="card auth-card">
+            <div class="auth-mode-tabs">
+              <button id="showLoginTab" type="button" class="auth-tab active">Sign In</button>
+              <button id="showRegisterTab" type="button" class="auth-tab">Create Account</button>
+            </div>
 
-        <div id="authError" class="banner banner-danger hidden" style="margin-top:0.75rem; margin-bottom:0;"></div>
+            <form id="loginForm" class="auth-form">
+              <div class="form-field">
+                <label>Username</label>
+                <input id="loginUsername" type="text" class="input-control" placeholder="e.g. user1" required />
+              </div>
+              <div class="form-field">
+                <label>Password</label>
+                <input id="loginPassword" type="password" class="input-control" placeholder="Enter password" required />
+              </div>
+              <button type="submit" class="btn-primary" style="width:100%;">Sign In</button>
+            </form>
+
+            <form id="registerForm" class="auth-form hidden">
+              <div class="form-field">
+                <label>Choose Username</label>
+                <input id="regUsername" type="text" class="input-control" placeholder="e.g. user1 (3-32 chars)" required />
+              </div>
+              <div class="form-field">
+                <label>Password</label>
+                <input id="regPassword" type="password" class="input-control" placeholder="At least 4 characters" required />
+              </div>
+              <div class="form-field">
+                <label>Confirm Password</label>
+                <input id="regPassword2" type="password" class="input-control" placeholder="Re-enter password" required />
+              </div>
+              <label class="checkbox-label">
+                <input id="regSeedDemo" type="checkbox" />
+                Start with 22 sample demo receipts
+              </label>
+              <button type="submit" class="btn-primary" style="width:100%;">Create Account</button>
+            </form>
+
+            <div id="authError" class="banner banner-danger hidden" style="margin-top:0.75rem; margin-bottom:0;"></div>
+          </div>
+          <p class="muted" style="font-size:0.76rem; text-align:center;">Private per-user ledger &bull; Only you can access your data.</p>
+        </div>
       </div>
     </section>
 

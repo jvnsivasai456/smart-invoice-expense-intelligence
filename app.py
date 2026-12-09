@@ -1121,28 +1121,85 @@ def _inject_editorial_theme(
             }}
         }}
         </style>
-        <div class="x-topbar">
-            <div class="x-brand">
-                {logo_html}
-                <div>
-                    <div class="x-title-row">
-                        <div class="x-title">Invoice <span class="x-title-amp">&amp;</span> Expense</div>
-                        <span class="x-verified">✓</span>
-                    </div>
-                    <div class="x-title-sub">INTELLIGENCE</div>
-                    <div class="x-subtitle">
-                        Receipt OCR &bull; ML Categorization &bull; SciPy Anomaly Auditing
-                    </div>
-                </div>
-            </div>
-            <div class="x-status-group">
-                <span class="x-pill">● {status_pill}</span>
-                <span class="x-pill x-pill-neutral">{curr_label}</span>
-            </div>
-        </div>
         """,
         unsafe_allow_html=True,
     )
+    if username is None:
+        st.markdown(
+            """
+            <style>
+            section[data-testid="stSidebar"] { display: none !important; }
+            button[data-testid="stSidebarCollapseButton"] { display: none !important; }
+            .x-auth-brand {
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                justify-content: center;
+                text-align: center;
+                padding: 2.5rem 1.5rem;
+            }
+            .x-auth-logo-wrap {
+                background: #FFFFFF;
+                border: 1px solid #D4E2DB;
+                border-radius: 32px;
+                padding: 1.5rem;
+                box-shadow: 0 12px 32px rgba(17, 105, 73, 0.08);
+                margin-bottom: 1.5rem;
+            }
+            .x-auth-logo {
+                width: 150px;
+                height: 150px;
+                object-fit: contain;
+                display: block;
+            }
+            .x-auth-hero-title {
+                color: #2B3642;
+                font-size: 2.35rem;
+                font-weight: 900;
+                letter-spacing: -0.03em;
+                line-height: 1.1;
+                margin: 0 0 0.4rem 0;
+            }
+            .x-auth-hero-sub {
+                color: #5C6F66;
+                font-size: 1.05rem;
+                font-weight: 500;
+                margin: 0 0 1.25rem 0;
+            }
+            @media (max-width: 768px) {
+                .x-auth-brand { padding: 1rem 0.5rem; }
+                .x-auth-logo { width: 96px; height: 96px; }
+                .x-auth-hero-title { font-size: 1.65rem; }
+            }
+            </style>
+            """,
+            unsafe_allow_html=True,
+        )
+    else:
+        st.markdown(
+            f"""
+            <div class="x-topbar">
+                <div class="x-brand">
+                    {logo_html}
+                    <div>
+                        <div class="x-title-row">
+                            <div class="x-title">Invoice <span class="x-title-amp">&amp;</span> Expense</div>
+                            <span class="x-verified">✓</span>
+                        </div>
+                        <div class="x-title-sub">INTELLIGENCE</div>
+                        <div class="x-subtitle">
+                            Receipt OCR &bull; ML Categorization &bull; SciPy Anomaly Auditing
+                        </div>
+                    </div>
+                </div>
+                <div class="x-status-group">
+                    <span class="x-pill">● {status_pill}</span>
+                    <span class="x-pill x-pill-neutral">{curr_label}</span>
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
 
 
 def _clear_user_session_cache() -> None:
@@ -1152,12 +1209,43 @@ def _clear_user_session_cache() -> None:
 
 
 def _render_auth_screen(auth: AuthManager) -> None:
-    """Render Sign In / Create Account tabs when no user is authenticated."""
-    _col_l, center_col, _col_r = st.columns([1, 1.4, 1])
-    with center_col:
+    """Render X-style 2-column split Sign In / Create Account screen."""
+    logo_uri = _get_logo_data_uri()
+    logo_img = (
+        f'<div class="x-auth-logo-wrap"><img src="{logo_uri}" class="x-auth-logo" alt="Logo" /></div>'
+        if logo_uri
+        else ""
+    )
+
+    left_col, right_col = st.columns([1.05, 1.0], gap="large")
+    with left_col:
+        st.markdown(
+            f"""
+            <div class="x-auth-brand">
+                {logo_img}
+                <div class="x-title" style="font-size: 1.7rem;">
+                    Invoice <span class="x-title-amp">&amp;</span> Expense
+                </div>
+                <div class="x-title-sub" style="font-size: 0.92rem; margin-top: 0.25rem;">
+                    INTELLIGENCE
+                </div>
+                <p class="x-subtitle" style="margin-top: 0.75rem; font-size: 0.9rem;">
+                    Smart Receipt OCR &bull; Expense Analytics &bull; Anomaly Alerts &bull; AI Assistant
+                </p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+    with right_col:
+        st.markdown(
+            """
+            <h1 class="x-auth-hero-title">Track every rupee.</h1>
+            <p class="x-auth-hero-sub">Sign in or create your private ledger today.</p>
+            """,
+            unsafe_allow_html=True,
+        )
         with st.container(border=True):
-            st.subheader("Account Access")
-            st.caption("Each user gets a private, isolated SQLite ledger. User 1 cannot access User 2's data.")
             login_tab, signup_tab = st.tabs(["Sign In", "Create Account"])
 
             with login_tab:
@@ -1197,6 +1285,8 @@ def _render_auth_screen(auth: AuthManager) -> None:
                                 st.rerun()
                             except AuthError as exc:
                                 st.error(str(exc))
+
+        st.caption("Private per-user SQLite workspace — User 1 can only access User 1's data.")
 
 
 def _render_sidebar(

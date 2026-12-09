@@ -359,12 +359,31 @@ table.ledger-table { width: 100%; border-collapse: collapse; font-size: 0.84rem;
 }
 .chat-input-bar { display: flex; gap: 0.6rem; }
 
-/* Auth Gate */
+/* X-Style Split Auth Gate */
 .auth-gate {
-  display: flex; justify-content: center; padding: 1.25rem 0;
+  display: flex; justify-content: center; padding: 1.5rem 0;
 }
+.auth-split {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 2.5rem;
+  align-items: center; max-width: 960px; width: 100%;
+}
+.auth-brand-col {
+  display: flex; flex-direction: column; align-items: center; text-align: center;
+}
+.auth-logo-box {
+  background: #FFF; border: 1px solid var(--border); border-radius: 28px;
+  padding: 1.4rem; box-shadow: 0 10px 28px rgba(17, 105, 73, 0.08); margin-bottom: 1.15rem;
+}
+.auth-big-logo { width: 136px; height: 136px; object-fit: contain; display: block; }
+.auth-headline { font-size: 2.15rem; font-weight: 900; letter-spacing: -0.03em; margin-bottom: 0.25rem; }
 .auth-card {
-  max-width: 440px; width: 100%; padding: 1.5rem;
+  width: 100%; padding: 1.35rem; margin-bottom: 0.6rem;
+}
+@media (max-width: 820px) {
+  .auth-split { grid-template-columns: 1fr; gap: 1.25rem; }
+  .auth-big-logo { width: 88px; height: 88px; }
+  .auth-headline { font-size: 1.65rem; text-align: center; }
+  .auth-form-col > .muted { text-align: center; }
 }
 .auth-mode-tabs {
   display: grid; grid-template-columns: 1fr 1fr; gap: 0.4rem;
