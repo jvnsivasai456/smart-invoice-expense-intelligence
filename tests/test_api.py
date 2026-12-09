@@ -103,6 +103,19 @@ def test_workspace_isolation_crud_export_audit_and_chat(client: TestClient) -> N
     assert chat.status_code == 200
     assert "₹1,848.00" in chat.json()["answer"]
 
+    # Edit invoice vendor, total, and notes
+    r_edit = client.put(
+        f"/api/invoices/{inv_id}",
+        json={"vendor_name": "Blue Bottle", "total": 15.0, "notes": "Team coffee"},
+        headers=ws_a,
+    )
+    assert r_edit.status_code == 200
+    assert r_edit.json()["updated"] is True
+    dash_edited = client.get("/api/dashboard?currency=USD", headers=ws_a).json()
+    edited_row = next(r for r in dash_edited["invoices"] if r["invoice_id"] == inv_id)
+    assert edited_row["vendor_name"] == "Blue Bottle"
+    assert edited_row["notes"] == "Team coffee"
+
     # Delete one invoice
     r_del = client.delete(f"/api/invoices/{inv_id}", headers=ws_a)
     assert r_del.status_code == 200

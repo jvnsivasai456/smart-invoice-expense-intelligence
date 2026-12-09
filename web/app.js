@@ -1,14 +1,16 @@
-/* Invoice & Expense Intelligence PWA Client */
+/* Invoice & Expense Intelligence — User-Friendly PWA Client */
 (() => {
   const STATE = {
     workspaceId: localStorage.getItem("expenseiq_ws") || "demo",
     personalId: localStorage.getItem("expenseiq_personal_id") || "",
     currency: localStorage.getItem("expenseiq_currency") || "INR",
     usdToInr: parseFloat(localStorage.getItem("expenseiq_rate") || "84.0") || 84.0,
+    monthlyBudgetUsd: parseFloat(localStorage.getItem("expenseiq_budget_usd") || "2500.0") || 2500.0,
     lastAnalysis: null,
     lineItems: [],
     deferredInstallPrompt: null,
     dashboardData: null,
+    searchQuery: "",
   };
 
   if (!STATE.personalId) {
@@ -21,12 +23,21 @@
     return STATE.workspaceId === "personal" ? STATE.personalId : STATE.workspaceId;
   }
 
+  function showToast(message, type = "ok") {
+    const box = document.getElementById("toastContainer");
+    const t = document.createElement("div");
+    t.className = `toast ${type}`;
+    t.textContent = message;
+    box.appendChild(t);
+    setTimeout(() => t.remove(), 3200);
+  }
+
   async function apiFetch(url, options = {}) {
     const headers = new Headers(options.headers || {});
     headers.set("X-Workspace-Id", activeWorkspaceHeader());
     const resp = await fetch(url, { ...options, headers });
     if (!resp.ok) {
-      let msg = `Request failed (${resp.status})`;
+      let msg = `Something went wrong (${resp.status})`;
       try {
         const err = await resp.json();
         if (err && err.detail) msg = err.detail;
@@ -50,11 +61,10 @@
       .replace(/"/g, "&quot;");
   }
 
-  // Service Worker & PWA Install Prompt
+  // Register Service Worker & PWA install prompt
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("/sw.js").catch(() => {});
   }
-
   window.addEventListener("beforeinstallprompt", (e) => {
     e.preventDefault();
     STATE.deferredInstallPrompt = e;
@@ -62,41 +72,86 @@
     if (btn) btn.textContent = "+ Install App";
   });
 
-  function setupTopbarControls() {
-    const wsSelect = document.getElementById("workspaceSelect");
-    if (STATE.workspaceId === "demo" || STATE.workspaceId === "personal") {
-      wsSelect.value = STATE.workspaceId;
-    } else {
-      const opt = document.createElement("option");
-      opt.value = STATE.workspaceId;
-      opt.textContent = `Workspace: ${STATE.workspaceId}`;
-      wsSelect.insertBefore(opt, wsSelect.querySelector('option[value="custom"]'));
-      wsSelect.value = STATE.workspaceId;
-    }
+  // Modals
+  function openModal(title, html) {
+    document.getElementById("modalTitle").textContent = title;
+    document.getElementById("modalBody").innerHTML = html;
+    document.getElementById("modalBackdrop").classList.remove("hidden");
+  }
+  function closeModal() {
+    document.getElementById("modalBackdrop").classList.add("hidden");
+  }
+  document.getElementById("closeModalBtn").addEventListener("click", closeModal);
+  document.getElementById("modalBackdrop").addEventListener("click", (e) => {
+    if (e.target.id === "modalBackdrop") closeModal();
+  });
 
-    wsSelect.addEventListener("change", () => {
-      if (wsSelect.value === "custom") {
-        const code = window.prompt("Enter custom workspace ID (3-48 letters/numbers/_/-):", "team-demo");
-        if (code && /^[a-zA-Z0-9_-]{3,48}$/.test(code.trim())) {
-          const clean = code.trim();
-          STATE.workspaceId = clean;
-          localStorage.setItem("expenseiq_ws", clean);
-          const opt = document.createElement("option");
-          opt.value = clean;
-          opt.textContent = `Workspace: ${clean}`;
-          wsSelect.insertBefore(opt, wsSelect.querySelector('option[value="custom"]'));
-          wsSelect.value = clean;
-        } else {
-          wsSelect.value = STATE.workspaceId;
-          return;
-        }
-      } else {
-        STATE.workspaceId = wsSelect.value;
+  function updateWorkspaceBadge() {
+    const labelEl = document.getElementById("workspaceBadgeText");
+    if (STATE.workspaceId === "demo") labelEl.textContent = "Demo Ledger";
+    else if (STATE.workspaceId === "personal") labelEl.textContent = "My Private Ledger";
+    else labelEl.textContent = STATE.workspaceId;
+  }
+
+  function openWorkspaceModal() {
+    openModal(
+      "Choose Ledger",
+      `<div class="ws-option ${STATE.workspaceId === "demo" ? "active" : ""}" data-ws="demo">
+         <div>
+           <strong>Demo Ledger (Shared)</strong>
+           <div class="muted">Preloaded with 22 sample receipts to explore</div>
+         </div>
+         <span>${STATE.workspaceId === "demo" ? "✓ Active" : "Select"}</span>
+       </div>
+       <div class="ws-option ${STATE.workspaceId === "personal" ? "active" : ""}" data-ws="personal">
+         <div>
+           <strong>My Private Ledger</strong>
+           <div class="muted">Private to you (${escapeHtml(STATE.personalId)})</div>
+         </div>
+         <span>${STATE.workspaceId === "personal" ? "✓ Active" : "Select"}</span>
+       </div>
+       <div style="margin-top:0.85rem; padding-top:0.75rem; border-top:1px solid var(--border);">
+         <label style="font-size:0.8rem; font-weight:700; color:var(--muted);">Or Open Shared / Custom Code</label>
+         <div class="sample-row" style="margin-top:0.4rem;">
+           <input id="customWsInput" type="text" class="input-control" placeholder="e.g. family-2026" value="${
+             STATE.workspaceId !== "demo" && STATE.workspaceId !== "personal" ? escapeHtml(STATE.workspaceId) : ""
+           }" />
+           <button id="joinWsBtn" type="button" class="btn-primary btn-sm">Open</button>
+         </div>
+       </div>`
+    );
+
+    document.querySelectorAll(".ws-option").forEach((el) => {
+      el.addEventListener("click", () => {
+        STATE.workspaceId = el.dataset.ws;
         localStorage.setItem("expenseiq_ws", STATE.workspaceId);
-      }
-      document.getElementById("chatMessages").innerHTML = "";
-      refreshDashboard();
+        updateWorkspaceBadge();
+        closeModal();
+        resetChatGreeting();
+        refreshDashboard();
+        showToast(`Switched to ${STATE.workspaceId === "demo" ? "Demo Ledger" : "My Private Ledger"}`);
+      });
     });
+
+    document.getElementById("joinWsBtn").addEventListener("click", () => {
+      const code = document.getElementById("customWsInput").value.trim();
+      if (!/^[a-zA-Z0-9_-]{3,48}$/.test(code)) {
+        showToast("Use 3-48 letters, numbers, dashes, or underscores.", "error");
+        return;
+      }
+      STATE.workspaceId = code;
+      localStorage.setItem("expenseiq_ws", code);
+      updateWorkspaceBadge();
+      closeModal();
+      resetChatGreeting();
+      refreshDashboard();
+      showToast(`Opened ledger "${code}"`);
+    });
+  }
+
+  function setupTopbarControls() {
+    updateWorkspaceBadge();
+    document.getElementById("workspaceBtn").addEventListener("click", openWorkspaceModal);
 
     const currBtn = document.getElementById("currencyToggle");
     const syncCurrBtn = () => {
@@ -108,6 +163,7 @@
       localStorage.setItem("expenseiq_currency", STATE.currency);
       syncCurrBtn();
       refreshDashboard();
+      showToast(`Display currency set to ${STATE.currency}`);
     });
 
     document.getElementById("installAppBtn").addEventListener("click", async () => {
@@ -118,24 +174,15 @@
         return;
       }
       openModal(
-        "Install on Mobile & Desktop",
+        "Install on Your Phone or PC",
         `<p><strong>Android (Chrome):</strong> Tap <b>⋮</b> &rarr; <b>Install app</b> or <b>Add to Home screen</b>.</p>
          <p><strong>iPhone / iPad (Safari):</strong> Tap the <b>Share ↑</b> icon &rarr; <b>Add to Home Screen</b>.</p>
-         <p><strong>Desktop (Chrome / Edge):</strong> Click the <b>Install icon</b> in the browser address bar.</p>`
+         <p><strong>Desktop (Chrome / Edge):</strong> Click the <b>Install</b> icon inside the browser address bar.</p>`
       );
     });
   }
 
-  function openModal(title, html) {
-    document.getElementById("modalTitle").textContent = title;
-    document.getElementById("modalBody").innerHTML = html;
-    document.getElementById("modalBackdrop").classList.remove("hidden");
-  }
-  document.getElementById("closeModalBtn").addEventListener("click", () => {
-    document.getElementById("modalBackdrop").classList.add("hidden");
-  });
-
-  // Tab Switching (Desktop + Mobile)
+  // Tab Switching
   function switchTab(tabName) {
     document.querySelectorAll(".tab-panel").forEach((el) => el.classList.remove("active"));
     document.querySelectorAll(".nav-tab, .mobile-nav-btn").forEach((btn) => {
@@ -149,6 +196,103 @@
   }
   document.querySelectorAll(".nav-tab, .mobile-nav-btn").forEach((btn) => {
     btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+  });
+
+  // Quick Add / Edit Expense Modal
+  function openExpenseModal(existing = null) {
+    const isEdit = Boolean(existing);
+    const today = new Date().toISOString().slice(0, 10);
+    const defaultTotal = isEdit ? Number(existing.raw_total).toFixed(2) : "";
+    openModal(
+      isEdit ? `Edit Expense #${existing.invoice_id}` : "Add Expense Manually",
+      `<form id="modalExpenseForm" class="modal-form-grid">
+         <div class="form-field form-span-full">
+           <label>Store / Merchant *</label>
+           <input id="mVendor" type="text" class="input-control" required value="${isEdit ? escapeHtml(existing.vendor_name) : ""}" placeholder="e.g. Swiggy, Uber, Amazon" />
+         </div>
+         <div class="form-field">
+           <label>Category</label>
+           <select id="mCategory" class="input-control">
+             ${["food", "travel", "office", "utilities", "other"]
+               .map((c) => `<option value="${c}" ${isEdit && existing.category_name === c ? "selected" : ""}>${c}</option>`)
+               .join("")}
+           </select>
+         </div>
+         <div class="form-field">
+           <label>Date *</label>
+           <input id="mDate" type="date" class="input-control" required value="${isEdit ? escapeHtml(existing.invoice_date) : today}" />
+         </div>
+         <div class="form-field">
+           <label>Amount (${isEdit ? escapeHtml(existing.currency) : "USD base / INR"}) *</label>
+           <input id="mTotal" type="number" step="0.01" min="0" class="input-control" required value="${defaultTotal}" placeholder="0.00" />
+         </div>
+         <div class="form-field">
+           <label>Notes</label>
+           <input id="mNotes" type="text" class="input-control" value="${isEdit ? escapeHtml(existing.notes || "") : ""}" placeholder="Optional note" />
+         </div>
+         ${
+           !isEdit && STATE.currency === "INR"
+             ? `<div class="form-span-full muted" style="font-size:0.78rem;">Enter amount in USD base or switch currency; INR mode converts saved values at 1 USD = ₹${STATE.usdToInr}.</div>`
+             : ""
+         }
+         <div class="form-span-full form-actions" style="margin-top:0.4rem;">
+           <button type="submit" class="btn-primary">${isEdit ? "Update Expense" : "Save Expense"}</button>
+           <button type="button" id="mCancelBtn" class="btn-outline">Cancel</button>
+         </div>
+       </form>`
+    );
+
+    document.getElementById("mCancelBtn").addEventListener("click", closeModal);
+    document.getElementById("modalExpenseForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        if (isEdit) {
+          await apiFetch(`/api/invoices/${existing.invoice_id}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              vendor_name: document.getElementById("mVendor").value.trim(),
+              category_name: document.getElementById("mCategory").value,
+              invoice_date: document.getElementById("mDate").value,
+              total: parseFloat(document.getElementById("mTotal").value || "0"),
+              notes: document.getElementById("mNotes").value.trim(),
+            }),
+          });
+          showToast("Expense updated");
+        } else {
+          await apiFetch("/api/receipts", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              vendor_name: document.getElementById("mVendor").value.trim(),
+              category_name: document.getElementById("mCategory").value,
+              invoice_date: document.getElementById("mDate").value,
+              total: parseFloat(document.getElementById("mTotal").value || "0"),
+              currency: "USD",
+              notes: document.getElementById("mNotes").value.trim() || null,
+            }),
+          });
+          showToast("Expense saved to ledger");
+        }
+        closeModal();
+        refreshDashboard();
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    });
+  }
+
+  document.getElementById("quickManualBtn").addEventListener("click", () => openExpenseModal(null));
+  document.getElementById("overviewAddBtn").addEventListener("click", () => openExpenseModal(null));
+  document.getElementById("onboardAddBtn").addEventListener("click", () => openExpenseModal(null));
+  document.getElementById("onboardDemoBtn").addEventListener("click", async () => {
+    await apiFetch("/api/workspaces/reset", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ seed: true }),
+    });
+    refreshDashboard();
+    showToast("Loaded 22 sample receipts");
   });
 
   // TAB 1: Scan & Extract
@@ -180,6 +324,7 @@
       const data = await resp.json();
       STATE.lastAnalysis = data;
       populateAnalysisForm(data);
+      showToast("Receipt read successfully!");
     } catch (err) {
       errBox.textContent = err.message;
       errBox.classList.remove("hidden");
@@ -193,12 +338,12 @@
     document.getElementById("previewOriginal").src = data.original_image;
     document.getElementById("previewPreprocessed").src = data.preprocessed_image;
     document.getElementById("previewPrepTitle").textContent =
-      `Preprocessed (${data.preprocess_stage}, skew=${data.skew_angle}°)`;
+      `Enhanced Scan (Straightened ${data.skew_angle}°)`;
 
     document.getElementById("scanOcrConf").textContent = `${data.ocr_confidence.toFixed(1)}%`;
     document.getElementById("scanPredCat").textContent = data.predicted_category.toUpperCase();
     document.getElementById("scanMlConf").textContent =
-      data.ml_confidence !== null ? `${data.ml_confidence.toFixed(1)}%` : "Rule-based";
+      data.ml_confidence !== null ? `${data.ml_confidence.toFixed(1)}%` : "Auto Rule";
 
     document.getElementById("scanDupWarning").classList.toggle("hidden", !data.is_potential_duplicate);
     document.getElementById("rawOcrBox").textContent = data.ocr_text || "";
@@ -227,16 +372,16 @@
   function renderLineItems() {
     const container = document.getElementById("lineItemsContainer");
     if (!STATE.lineItems.length) {
-      container.innerHTML = `<p class="muted">No line items yet. Click "+ Add Item" to add one.</p>`;
+      container.innerHTML = `<p class="muted">No items listed. Click "+ Add Item" if needed.</p>`;
       return;
     }
     container.innerHTML = STATE.lineItems
       .map(
         (it, idx) => `
       <div class="line-item-row" data-idx="${idx}">
-        <input type="text" class="input-control li-desc" placeholder="Description" value="${escapeHtml(it.description)}" />
+        <input type="text" class="input-control li-desc" placeholder="Item name" value="${escapeHtml(it.description)}" />
         <input type="number" step="0.01" min="0.01" class="input-control li-qty" placeholder="Qty" value="${it.quantity}" />
-        <input type="number" step="0.01" min="0" class="input-control li-unit" placeholder="Unit" value="${it.unit_price}" />
+        <input type="number" step="0.01" min="0" class="input-control li-unit" placeholder="Price" value="${it.unit_price}" />
         <input type="number" step="0.01" min="0" class="input-control li-tot" placeholder="Total" value="${it.line_total ?? 0}" />
         <button type="button" class="btn-danger-outline btn-sm li-del">✕</button>
       </div>`
@@ -260,11 +405,9 @@
     STATE.lineItems.push({ description: "", quantity: 1, unit_price: 0, line_total: 0 });
     renderLineItems();
   });
-
   document.getElementById("toggleRawOcrBtn").addEventListener("click", () => {
     document.getElementById("rawOcrBox").classList.toggle("hidden");
   });
-
   document.getElementById("cameraInput").addEventListener("change", (e) => {
     if (e.target.files[0]) runReceiptAnalysis({ file: e.target.files[0] });
   });
@@ -335,15 +478,54 @@
       });
       const saved = await resp.json();
       statusEl.textContent = saved.is_duplicate
-        ? `Saved #${saved.invoice_id} (potential duplicate flagged).`
-        : `Saved Invoice #${saved.invoice_id}!`;
+        ? `Saved #${saved.invoice_id} (duplicate alert flagged)`
+        : `Saved #${saved.invoice_id}!`;
+      showToast(saved.is_duplicate ? "Saved (duplicate flagged)" : "Receipt saved to ledger");
       refreshDashboard();
     } catch (err) {
-      statusEl.textContent = `Error: ${err.message}`;
+      statusEl.textContent = "";
+      showToast(err.message, "error");
     }
   });
 
-  // TAB 2 & 3: Dashboard, Charts, Ledger & Audit
+  // Budget Target Handler
+  function updateBudgetBar(totalDisplaySpend) {
+    const budgetInDisplay = STATE.currency === "INR" ? STATE.monthlyBudgetUsd * STATE.usdToInr : STATE.monthlyBudgetUsd;
+    const pct = budgetInDisplay > 0 ? Math.min(100, (totalDisplaySpend / budgetInDisplay) * 100) : 0;
+    const fill = document.getElementById("budgetFillBar");
+    fill.style.width = `${pct.toFixed(1)}%`;
+    fill.classList.remove("warn", "over");
+    if (pct >= 100) fill.classList.add("over");
+    else if (pct >= 75) fill.classList.add("warn");
+
+    document.getElementById("budgetSummaryText").textContent =
+      `${fmtMoney(totalDisplaySpend)} spent of ${fmtMoney(budgetInDisplay)} target (${pct.toFixed(0)}%)`;
+  }
+
+  document.getElementById("editBudgetBtn").addEventListener("click", () => {
+    const currentDisplay = STATE.currency === "INR" ? Math.round(STATE.monthlyBudgetUsd * STATE.usdToInr) : STATE.monthlyBudgetUsd;
+    openModal(
+      `Set Spending Target (${STATE.currency})`,
+      `<form id="budgetForm" class="form-field">
+         <label>Monthly / Period Spending Limit (${STATE.currency})</label>
+         <input id="bTargetInput" type="number" step="1" min="1" class="input-control" value="${currentDisplay}" required />
+         <div class="form-actions" style="margin-top:0.85rem;">
+           <button type="submit" class="btn-primary">Save Target</button>
+         </div>
+       </form>`
+    );
+    document.getElementById("budgetForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const val = parseFloat(document.getElementById("bTargetInput").value || "2500");
+      STATE.monthlyBudgetUsd = STATE.currency === "INR" ? val / STATE.usdToInr : val;
+      localStorage.setItem("expenseiq_budget_usd", String(STATE.monthlyBudgetUsd));
+      closeModal();
+      if (STATE.dashboardData) updateBudgetBar(STATE.dashboardData.kpis.total_spend);
+      showToast("Spending target updated");
+    });
+  });
+
+  // Dashboard, Charts, Ledger & Audit
   function buildFilterParams() {
     const params = new URLSearchParams();
     params.set("currency", STATE.currency);
@@ -378,16 +560,19 @@
 
   function renderDashboard(data) {
     const sym = data.symbol || "₹";
+    const isEmptyPrivate = STATE.workspaceId !== "demo" && data.kpis.invoice_count === 0 && !STATE.searchQuery;
+    document.getElementById("emptyOnboardingBanner").classList.toggle("hidden", !isEmptyPrivate);
+
     document.getElementById("kpiTotalSpend").textContent = fmtMoney(data.kpis.total_spend);
     document.getElementById("kpiInvoiceCount").textContent = String(data.kpis.invoice_count);
     document.getElementById("kpiAvgInvoice").textContent = fmtMoney(data.kpis.avg_invoice);
     document.getElementById("kpiAnomalies").textContent = String(data.kpis.flagged_anomalies);
+    updateBudgetBar(data.kpis.total_spend);
 
-    document.getElementById("chartCatTitle").textContent = `Spend by Category (${sym})`;
-    document.getElementById("chartTrendTitle").textContent = `Spend Over Time (${sym})`;
-    document.getElementById("chartVendorTitle").textContent = `Top Vendors (${sym})`;
+    document.getElementById("chartCatTitle").textContent = `Spending by Category (${sym})`;
+    document.getElementById("chartTrendTitle").textContent = `Spending Timeline (${sym})`;
+    document.getElementById("chartVendorTitle").textContent = `Top Stores & Vendors (${sym})`;
 
-    // Sync filter dropdowns cleanly while preserving current selection
     const catSel = document.getElementById("filterCategory");
     const prevCat = catSel.value;
     catSel.innerHTML = `<option value="all">All Categories</option>` +
@@ -396,7 +581,7 @@
 
     const vendSel = document.getElementById("filterVendor");
     const prevVend = vendSel.value;
-    vendSel.innerHTML = `<option value="all">All Vendors</option>` +
+    vendSel.innerHTML = `<option value="all">All Stores</option>` +
       (data.filters.vendors || []).map((v) => `<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join("");
     if ([...vendSel.options].some((o) => o.value === prevVend)) vendSel.value = prevVend;
 
@@ -406,7 +591,18 @@
     renderAreaChart("chartByDate", data.charts.by_date, sym);
     renderHorizontalBarChart("chartTopVendors", data.charts.top_vendors, "vendor", "spend", ["#116949"], sym);
 
-    renderLedgerTable(data.invoices, sym);
+    const q = STATE.searchQuery.trim().toLowerCase();
+    const visibleInvoices = q
+      ? data.invoices.filter(
+          (inv) =>
+            inv.vendor_name.toLowerCase().includes(q) ||
+            inv.category_name.toLowerCase().includes(q) ||
+            (inv.notes || "").toLowerCase().includes(q) ||
+            inv.invoice_date.includes(q)
+        )
+      : data.invoices;
+
+    renderLedgerViews(visibleInvoices, sym);
     renderAuditSection(data.anomalies, data.duplicates, sym);
   }
 
@@ -424,7 +620,7 @@
   function renderHorizontalBarChart(containerId, rows, labelKey, valKey, colors, sym) {
     const el = document.getElementById(containerId);
     if (!rows || !rows.length) {
-      el.innerHTML = `<p class="muted">No data to display</p>`;
+      el.innerHTML = `<p class="muted">No data yet</p>`;
       return;
     }
     const W = 440;
@@ -442,7 +638,7 @@
         const col = colors[i % colors.length];
         const label = String(r[labelKey]).slice(0, 18);
         return `
-          <g class="svg-bar-grp" data-tip="${escapeHtml(r[labelKey])}: ${sym}${Number(r[valKey]).toLocaleString()} (${r.invoices} inv)">
+          <g class="svg-bar-grp" data-tip="${escapeHtml(r[labelKey])}: ${sym}${Number(r[valKey]).toLocaleString()} (${r.invoices} receipts)">
             <text x="${padL - 8}" y="${y + 17}" text-anchor="end" font-size="11.5" fill="#2B3642" font-weight="600">${escapeHtml(label)}</text>
             <rect x="${padL}" y="${y + 4}" width="${w}" height="20" rx="5" fill="${col}"></rect>
             <text x="${padL + w + 6}" y="${y + 18}" font-size="11" fill="#5C6F66" font-weight="600">${sym}${Math.round(r[valKey]).toLocaleString()}</text>
@@ -460,7 +656,7 @@
   function renderDonutChart(containerId, rows, colors, sym) {
     const el = document.getElementById(containerId);
     if (!rows || !rows.length) {
-      el.innerHTML = `<p class="muted">No data to display</p>`;
+      el.innerHTML = `<p class="muted">No data yet</p>`;
       return;
     }
     const total = rows.reduce((s, r) => s + r.spend, 0) || 1;
@@ -505,7 +701,7 @@
   function renderAreaChart(containerId, rows, sym) {
     const el = document.getElementById(containerId);
     if (!rows || !rows.length) {
-      el.innerHTML = `<p class="muted">No data to display</p>`;
+      el.innerHTML = `<p class="muted">No data yet</p>`;
       return;
     }
     const W = 440, H = 230, padL = 55, padR = 20, padT = 18, padB = 34;
@@ -523,7 +719,7 @@
     const areaD = `${lineD} L ${pts[pts.length - 1].x} ${padT + plotH} L ${pts[0].x} ${padT + plotH} Z`;
     const circles = pts
       .map(
-        (p) => `<circle cx="${p.x}" cy="${p.y}" r="4.5" fill="#C89B3C" stroke="#116949" stroke-width="2" class="svg-pt" data-tip="${escapeHtml(p.date)}: ${sym}${Number(p.spend).toLocaleString()} (${p.invoices} inv)" />`
+        (p) => `<circle cx="${p.x}" cy="${p.y}" r="4.5" fill="#C89B3C" stroke="#116949" stroke-width="2" class="svg-pt" data-tip="${escapeHtml(p.date)}: ${sym}${Number(p.spend).toLocaleString()} (${p.invoices} receipts)" />`
       )
       .join("");
 
@@ -543,23 +739,34 @@
     });
   }
 
-  function renderLedgerTable(invoices, sym) {
+  function renderLedgerViews(invoices, sym) {
     const wrap = document.getElementById("ledgerTableWrap");
+    const mobileList = document.getElementById("ledgerMobileList");
+    document.getElementById("ledgerCountLabel").textContent = `${invoices.length} expense(s) shown`;
+
     if (!invoices || !invoices.length) {
-      wrap.innerHTML = `<p class="muted">No invoices in this workspace yet. Scan a receipt or load demo data.</p>`;
+      const emptyMsg = `<p class="muted">No matching expenses found.</p>`;
+      wrap.innerHTML = emptyMsg;
+      mobileList.innerHTML = emptyMsg;
       return;
     }
+
     const rowsHtml = invoices
       .map(
         (inv) => `
       <tr>
-        <td>#${inv.invoice_id}</td>
         <td>${escapeHtml(inv.invoice_date)}</td>
-        <td><strong>${escapeHtml(inv.vendor_name)}</strong></td>
-        <td>${escapeHtml(inv.category_name)}</td>
+        <td>
+          <strong>${escapeHtml(inv.vendor_name)}</strong>
+          ${inv.notes ? `<div class="muted" style="font-size:0.74rem;">${escapeHtml(inv.notes)}</div>` : ""}
+        </td>
+        <td><span class="badge-cat">${escapeHtml(inv.category_name)}</span></td>
         <td><strong>${sym}${Number(inv.display_total).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></td>
-        <td>${inv.is_anomaly ? `<span class="badge-flag">Anomaly</span>` : `<span class="badge-ok">Normal</span>`}</td>
-        <td><button class="btn-danger-outline btn-sm del-inv-btn" data-id="${inv.invoice_id}">Delete</button></td>
+        <td>${inv.is_anomaly ? `<span class="badge-flag">Review</span>` : `<span class="badge-ok">Normal</span>`}</td>
+        <td style="white-space:nowrap;">
+          <button class="btn-outline btn-sm edit-inv-btn" data-id="${inv.invoice_id}">Edit</button>
+          <button class="btn-danger-outline btn-sm del-inv-btn" data-id="${inv.invoice_id}">Delete</button>
+        </td>
       </tr>`
       )
       .join("");
@@ -567,41 +774,74 @@
     wrap.innerHTML = `
       <table class="ledger-table">
         <thead>
-          <tr><th>ID</th><th>Date</th><th>Vendor</th><th>Category</th><th>Total (${sym})</th><th>Status</th><th></th></tr>
+          <tr><th>Date</th><th>Store</th><th>Category</th><th>Amount (${sym})</th><th>Status</th><th></th></tr>
         </thead>
         <tbody>${rowsHtml}</tbody>
       </table>`;
 
-    wrap.querySelectorAll(".del-inv-btn").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        const id = btn.dataset.id;
-        await apiFetch(`/api/invoices/${id}`, { method: "DELETE" });
-        refreshDashboard();
+    mobileList.innerHTML = invoices
+      .map(
+        (inv) => `
+      <div class="mobile-expense-card">
+        <div>
+          <strong>${escapeHtml(inv.vendor_name)}</strong>
+          <div class="muted">${escapeHtml(inv.invoice_date)} &bull; ${escapeHtml(inv.category_name)} ${inv.is_anomaly ? "• ⚠ Review" : ""}</div>
+        </div>
+        <div style="text-align:right;">
+          <div style="font-weight:800;">${sym}${Number(inv.display_total).toLocaleString("en-IN", { minimumFractionDigits: 2 })}</div>
+          <div style="margin-top:0.3rem;">
+            <button class="btn-outline btn-sm edit-inv-btn" data-id="${inv.invoice_id}">Edit</button>
+            <button class="btn-danger-outline btn-sm del-inv-btn" data-id="${inv.invoice_id}">✕</button>
+          </div>
+        </div>
+      </div>`
+      )
+      .join("");
+
+    const bindRowActions = (root) => {
+      root.querySelectorAll(".edit-inv-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const id = Number(btn.dataset.id);
+          const item = invoices.find((x) => x.invoice_id === id);
+          if (item) openExpenseModal(item);
+        });
       });
-    });
+      root.querySelectorAll(".del-inv-btn").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const id = btn.dataset.id;
+          await apiFetch(`/api/invoices/${id}`, { method: "DELETE" });
+          showToast("Expense removed");
+          refreshDashboard();
+        });
+      });
+    };
+    bindRowActions(wrap);
+    bindRowActions(mobileList);
   }
 
   function renderAuditSection(anomalies, duplicates, sym) {
     const hb = document.getElementById("hypothesisBanner");
     if (anomalies.hypothesis_test) {
       const ht = anomalies.hypothesis_test;
-      hb.textContent = `Hypothesis Test: ${ht.test_name} | stat=${ht.statistic.toFixed(4)} | p=${ht.p_value.toFixed(4)} | significant=${ht.is_significant}`;
+      hb.textContent = ht.is_significant
+        ? `Insight: ${anomalies.flagged_count} unusual bill(s) spotted, and spending differs noticeably across categories (p=${ht.p_value.toFixed(4)}).`
+        : `Insight: ${anomalies.flagged_count} unusual bill(s) spotted across ${anomalies.total_invoices} expenses.`;
     } else {
-      hb.textContent = "Hypothesis test requires at least 2 categories with sufficient invoices.";
+      hb.textContent = `${anomalies.flagged_count || 0} unusual bill(s) flagged. Add more categories for cross-category insights.`;
     }
 
     const aList = document.getElementById("anomaliesList");
     if (!anomalies.items || !anomalies.items.length) {
-      aList.innerHTML = `<p class="muted">No statistical anomalies detected under current thresholds.</p>`;
+      aList.innerHTML = `<p class="muted">All expenses look normal — nothing unusual detected.</p>`;
     } else {
       aList.innerHTML = anomalies.items
         .map(
           (a) => `
         <div class="audit-item">
           <div>
-            <strong>#${a.invoice_id} ${escapeHtml(a.vendor_name)}</strong>
+            <strong>${escapeHtml(a.vendor_name)}</strong>
             <span class="badge-flag" style="margin-left:0.4rem;">${escapeHtml(a.category_name)}</span>
-            <div class="muted">${escapeHtml(a.invoice_date)} &bull; ${escapeHtml(a.reasons)}</div>
+            <div class="muted">${escapeHtml(a.invoice_date)} &bull; Higher than usual (${escapeHtml(a.reasons)})</div>
           </div>
           <div style="font-weight:800;">${sym}${Number(a.display_total).toLocaleString("en-IN", { minimumFractionDigits: 2 })}</div>
         </div>`
@@ -611,25 +851,28 @@
 
     const dList = document.getElementById("duplicatesList");
     if (!duplicates || !duplicates.length) {
-      dList.innerHTML = `<p class="muted">No duplicate invoices detected.</p>`;
+      dList.innerHTML = `<p class="muted">No duplicate bills found.</p>`;
     } else {
       dList.innerHTML = duplicates
         .map(
           (d) => `
         <div class="audit-item">
           <div><strong>${escapeHtml(d.vendor)}</strong> &bull; ${escapeHtml(d.date)}</div>
-          <div><span class="badge-flag">${d.occurrences} copies</span> &bull; <strong>${sym}${Number(d.display_total).toLocaleString("en-IN", { minimumFractionDigits: 2 })}</strong></div>
+          <div><span class="badge-flag">${d.occurrences} identical copies</span> &bull; <strong>${sym}${Number(d.display_total).toLocaleString("en-IN", { minimumFractionDigits: 2 })}</strong></div>
         </div>`
         )
         .join("");
     }
   }
 
-  // Filter & Workspace Listeners
+  // Filter Listeners
+  document.getElementById("filterSearch").addEventListener("input", (e) => {
+    STATE.searchQuery = e.target.value;
+    if (STATE.dashboardData) renderDashboard(STATE.dashboardData);
+  });
   ["filterStartDate", "filterEndDate", "filterCategory", "filterVendor", "filterAnomaliesOnly"].forEach((id) => {
     document.getElementById(id).addEventListener("change", refreshDashboard);
   });
-
   document.getElementById("zThreshold").addEventListener("input", (e) => {
     document.getElementById("zValLabel").textContent = e.target.value;
   });
@@ -652,8 +895,9 @@
     });
     const res = await resp.json();
     const msg = document.getElementById("persistMsg");
-    msg.textContent = `Updated SQLite: ${res.flagged} flagged, ${res.cleared} cleared.`;
+    msg.textContent = `Saved: ${res.flagged} marked for review, ${res.cleared} cleared.`;
     msg.classList.remove("hidden");
+    showToast("Alert flags saved");
     refreshDashboard();
   });
 
@@ -665,6 +909,7 @@
     a.href = URL.createObjectURL(blob);
     a.download = "expenses_export.csv";
     a.click();
+    showToast("Downloaded CSV report");
   });
 
   document.getElementById("seedDemoBtn").addEventListener("click", async () => {
@@ -674,6 +919,7 @@
       body: JSON.stringify({ seed: true }),
     });
     refreshDashboard();
+    showToast("Sample receipts loaded");
   });
 
   document.getElementById("clearDbBtn").addEventListener("click", async () => {
@@ -683,15 +929,35 @@
       body: JSON.stringify({ seed: false }),
     });
     refreshDashboard();
+    showToast("Ledger cleared", "warn");
   });
 
-  // TAB 4: Chatbot
+  // TAB 4: Friendly Assistant
+  const FRIENDLY_INTENT = {
+    spend_query: "Spending Summary",
+    top_vendors: "Top Stores",
+    suspicious_invoices: "Unusual Bills",
+    duplicate_invoices: "Duplicates",
+    monthly_summary: "Monthly Breakdown",
+    category_breakdown: "By Category",
+    fallback: "Tip",
+  };
+
+  function resetChatGreeting() {
+    const stream = document.getElementById("chatMessages");
+    stream.innerHTML = `
+      <div class="chat-bubble">
+        <img src="/assets/logo.png" alt="Assistant" class="chat-avatar" />
+        <div class="chat-body">Hi! Ask me anything about your expenses — like <strong>"How much did I spend on travel in October?"</strong> or <strong>"Top 5 vendors"</strong>.</div>
+      </div>`;
+  }
+
   async function sendChatQuery(queryText) {
     const stream = document.getElementById("chatMessages");
     stream.insertAdjacentHTML(
       "beforeend",
       `<div class="chat-bubble">
-         <img src="/assets/user_avatar.png" alt="User" class="chat-avatar" />
+         <img src="/assets/user_avatar.png" alt="You" class="chat-avatar" />
          <div class="chat-body">${escapeHtml(queryText)}</div>
        </div>`
     );
@@ -707,11 +973,12 @@
         }),
       });
       const data = await resp.json();
+      const label = FRIENDLY_INTENT[data.intent] || "Answer";
       stream.insertAdjacentHTML(
         "beforeend",
         `<div class="chat-bubble">
-           <img src="/assets/logo.png" alt="Bot" class="chat-avatar" />
-           <div class="chat-body"><span class="chat-intent">[${escapeHtml(data.intent)}]</span>${escapeHtml(data.answer)}</div>
+           <img src="/assets/logo.png" alt="Assistant" class="chat-avatar" />
+           <div class="chat-body"><span class="chat-intent-pill">${escapeHtml(label)}</span>${escapeHtml(data.answer)}</div>
          </div>`
       );
       stream.lastElementChild.scrollIntoView({ behavior: "smooth" });
@@ -738,6 +1005,7 @@
 
   // Boot
   setupTopbarControls();
+  resetChatGreeting();
   loadSampleList();
   refreshDashboard();
 })();

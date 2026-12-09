@@ -96,6 +96,16 @@ class SaveInvoiceRequest(BaseModel):
     items: list[LineItemPayload] = Field(default_factory=list)
 
 
+class UpdateInvoiceRequest(BaseModel):
+    """Pydantic schema for editing an existing saved invoice."""
+
+    vendor_name: str | None = Field(default=None, min_length=1)
+    category_name: str | None = Field(default=None, min_length=1)
+    invoice_date: str | None = Field(default=None, min_length=10, max_length=10)
+    total: float | None = Field(default=None, ge=0)
+    notes: str | None = None
+
+
 class AnomalyPersistRequest(BaseModel):
     """Request body for running and persisting SciPy anomaly flags."""
 
@@ -523,6 +533,41 @@ def create_app() -> FastAPI:
             "is_duplicate": is_dup,
         }
 
+    @application.put("/api/invoices/{invoice_id}")
+    def update_invoice_endpoint(
+        invoice_id: int,
+        req: UpdateInvoiceRequest,
+        x_workspace_id: str | None = Header(default="demo"),
+    ) -> dict[str, Any]:
+        ws, db = get_workspace_db(x_workspace_id)
+        existing = db.get_invoice(invoice_id)
+        if existing is None:
+            raise HTTPException(status_code=404, detail=f"Invoice #{invoice_id} not found.")
+        updates: dict[str, Any] = {}
+        try:
+            if req.category_name is not None:
+                cat = db.get_or_create_category(req.category_name.strip().lower())
+                assert cat.id is not None
+                updates["category_id"] = cat.id
+            if req.vendor_name is not None:
+                vend = db.get_or_create_vendor(
+                    req.vendor_name.strip(),
+                    category_hint=req.category_name or "other",
+                )
+                assert vend.id is not None
+                updates["vendor_id"] = vend.id
+            if req.invoice_date is not None:
+                updates["invoice_date"] = req.invoice_date
+            if req.total is not None:
+                updates["total"] = req.total
+            if req.notes is not None:
+                updates["notes"] = req.notes.strip() or None
+            if updates:
+                db.update_invoice(invoice_id, **updates)
+        except (ValueError, DatabaseError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"workspace_id": ws, "updated": True, "invoice_id": invoice_id}
+
     @application.delete("/api/invoices/{invoice_id}")
     def delete_invoice(
         invoice_id: int,
@@ -656,6 +701,7 @@ def create_app() -> FastAPI:
                 "ocr_confidence": round(float(r["ocr_confidence"]), 1)
                 if r.get("ocr_confidence") is not None
                 else None,
+                "notes": r.get("notes") or "",
                 "is_anomaly": bool(r["is_anomaly_bool"]) or (int(r["invoice_id"]) in live_flagged_ids),
                 "anomaly_reason": r.get("anomaly_reason") or live_flagged_ids.get(int(r["invoice_id"])),
             }
