@@ -1286,8 +1286,6 @@ def _render_auth_screen(auth: AuthManager) -> None:
                             except AuthError as exc:
                                 st.error(str(exc))
 
-        st.caption("Private per-user SQLite workspace — User 1 can only access User 1's data.")
-
 
 def _render_sidebar(
     db: DatabaseManager,
