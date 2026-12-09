@@ -18,6 +18,7 @@ ENV/
 # SQLite databases, caches, models, and logs
 data/*.db
 !data/invoices.db
+data/workspaces/
 data/*.sqlite
 data/*.sqlite3
 data/nltk_data/

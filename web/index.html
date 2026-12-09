@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Invoice &amp; Expense Intelligence</title>
+  <meta name="description" content="Smart Receipt OCR, Expense Classification, SciPy Anomaly Auditing & AI Assistant" />
+  <meta name="theme-color" content="#116949" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="ExpenseIQ" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/png" href="/assets/icon-192.png" />
+  <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top App Bar -->
+    <header class="topbar">
+      <div class="brand">
+        <img src="/assets/logo.png" alt="Logo" class="brand-logo" />
+        <div>
+          <div class="brand-title-row">
+            <h1 class="brand-title">Invoice <span class="amp">&amp;</span> Expense</h1>
+            <span class="verified-badge" title="Verified Pipeline">✓</span>
+          </div>
+          <div class="brand-sub">INTELLIGENCE</div>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <select id="workspaceSelect" class="pill-select" title="Switch Workspace">
+          <option value="demo">Demo Ledger (Shared)</option>
+          <option value="personal">My Private Ledger</option>
+          <option value="custom">Custom Code...</option>
+        </select>
+
+        <button id="currencyToggle" class="pill-btn pill-gold" title="Switch Display Currency">
+          INR (₹)
+        </button>
+
+        <button id="installAppBtn" class="pill-btn pill-emerald" title="Install App on Phone or Desktop">
+          + Install App
+        </button>
+      </div>
+    </header>
+
+    <!-- Desktop Tab Navigation -->
+    <nav class="desktop-nav" aria-label="Main Navigation">
+      <button class="nav-tab active" data-tab="scan">Scan Receipt</button>
+      <button class="nav-tab" data-tab="analytics">Analytics</button>
+      <button class="nav-tab" data-tab="audit">Anomalies</button>
+      <button class="nav-tab" data-tab="chat">AI Assistant</button>
+    </nav>
+
+    <!-- Main View Content -->
+    <main class="main-content">
+      <!-- TAB 1: SCAN & EXTRACT -->
+      <section id="tab-scan" class="tab-panel active">
+        <div class="card">
+          <div class="card-header-row">
+            <div>
+              <h2>Scan or Upload Receipt</h2>
+              <p class="muted">OpenCV preprocessing &rarr; Tesseract OCR &rarr; NLTK extraction &rarr; ML category</p>
+            </div>
+            <div class="inline-controls">
+              <label class="field-label-inline">
+                Stage
+                <select id="ocrStageSelect" class="input-sm">
+                  <option value="deskewed">Deskewed</option>
+                  <option value="thresholded">Thresholded</option>
+                </select>
+              </label>
+            </div>
+          </div>
+
+          <div class="upload-actions-grid">
+            <label class="action-tile action-camera">
+              <input id="cameraInput" type="file" accept="image/*" capture="environment" hidden />
+              <span class="tile-icon">📷</span>
+              <span class="tile-title">Take Receipt Photo</span>
+              <span class="tile-sub">Mobile camera scanner</span>
+            </label>
+
+            <label class="action-tile">
+              <input id="fileInput" type="file" accept="image/*" hidden />
+              <span class="tile-icon">📄</span>
+              <span class="tile-title">Upload Image</span>
+              <span class="tile-sub">PNG, JPG, WEBP, BMP</span>
+            </label>
+
+            <div class="sample-tile">
+              <div class="tile-title">Try Built-in Sample</div>
+              <div class="sample-row">
+                <select id="sampleSelect" class="input-control"></select>
+                <button id="analyzeSampleBtn" class="btn-primary">Analyze</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="scanLoading" class="banner banner-info hidden">
+          Processing receipt through OpenCV &rarr; Tesseract OCR &rarr; NLTK &rarr; ML Classifier...
+        </div>
+        <div id="scanError" class="banner banner-danger hidden"></div>
+
+        <div id="analysisContainer" class="hidden">
+          <div class="two-col-grid">
+            <div class="card">
+              <h3>Original Image</h3>
+              <img id="previewOriginal" class="receipt-preview" alt="Original Receipt" />
+            </div>
+            <div class="card">
+              <h3 id="previewPrepTitle">Preprocessed Image</h3>
+              <img id="previewPreprocessed" class="receipt-preview" alt="Preprocessed Receipt" />
+            </div>
+          </div>
+
+          <div class="kpi-grid-3">
+            <div class="kpi-card">
+              <div class="kpi-label">OCR Confidence</div>
+              <div id="scanOcrConf" class="kpi-value">—</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Predicted Category</div>
+              <div id="scanPredCat" class="kpi-value">—</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">ML Confidence</div>
+              <div id="scanMlConf" class="kpi-value">—</div>
+            </div>
+          </div>
+
+          <div id="scanDupWarning" class="banner banner-warn hidden">
+            Potential duplicate invoice detected (same Vendor, Date, and Total already in ledger).
+          </div>
+
+          <div class="card">
+            <div class="card-header-row">
+              <h3>Verify &amp; Save Extracted Fields</h3>
+              <button id="toggleRawOcrBtn" type="button" class="btn-outline btn-sm">View Raw OCR</button>
+            </div>
+            <pre id="rawOcrBox" class="raw-ocr-box hidden"></pre>
+
+            <form id="saveInvoiceForm" class="form-grid">
+              <div class="form-field autocomplete-wrap">
+                <label>Vendor *</label>
+                <input id="fVendor" type="text" class="input-control" required autocomplete="off" />
+                <div id="vendorSuggestions" class="autocomplete-list hidden"></div>
+              </div>
+              <div class="form-field">
+                <label>Category</label>
+                <select id="fCategory" class="input-control">
+                  <option value="food">food</option>
+                  <option value="travel">travel</option>
+                  <option value="office">office</option>
+                  <option value="utilities">utilities</option>
+                  <option value="other">other</option>
+                </select>
+              </div>
+              <div class="form-field">
+                <label>Invoice Date (YYYY-MM-DD) *</label>
+                <input id="fDate" type="date" class="input-control" required />
+              </div>
+              <div class="form-field">
+                <label>Invoice #</label>
+                <input id="fInvNum" type="text" class="input-control" />
+              </div>
+              <div class="form-field">
+                <label>Subtotal</label>
+                <input id="fSubtotal" type="number" step="0.01" min="0" class="input-control" />
+              </div>
+              <div class="form-field">
+                <label>Tax</label>
+                <input id="fTax" type="number" step="0.01" min="0" value="0" class="input-control" />
+              </div>
+              <div class="form-field">
+                <label>Total *</label>
+                <input id="fTotal" type="number" step="0.01" min="0" class="input-control" required />
+              </div>
+              <div class="form-field">
+                <label>Currency</label>
+                <select id="fCurrency" class="input-control">
+                  <option value="INR">INR</option>
+                  <option value="USD">USD</option>
+                  <option value="EUR">EUR</option>
+                  <option value="GBP">GBP</option>
+                  <option value="JPY">JPY</option>
+                  <option value="CAD">CAD</option>
+                  <option value="AUD">AUD</option>
+                </select>
+              </div>
+              <div class="form-field form-span-full">
+                <label>Notes</label>
+                <input id="fNotes" type="text" class="input-control" placeholder="Optional expense note..." />
+              </div>
+
+              <div class="form-span-full">
+                <div class="card-header-row" style="margin-bottom: 0.5rem;">
+                  <label style="font-weight: 700;">Line Items</label>
+                  <button id="addLineItemBtn" type="button" class="btn-outline btn-sm">+ Add Item</button>
+                </div>
+                <div id="lineItemsContainer" class="line-items-list"></div>
+              </div>
+
+              <div class="form-span-full form-actions">
+                <button type="submit" class="btn-primary">Save Invoice to Ledger</button>
+                <span id="saveStatus" class="status-text"></span>
+              </div>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: ANALYTICS -->
+      <section id="tab-analytics" class="tab-panel">
+        <div class="card filter-card">
+          <div class="filter-grid">
+            <div class="form-field">
+              <label>From</label>
+              <input id="filterStartDate" type="date" class="input-control" />
+            </div>
+            <div class="form-field">
+              <label>To</label>
+              <input id="filterEndDate" type="date" class="input-control" />
+            </div>
+            <div class="form-field">
+              <label>Category</label>
+              <select id="filterCategory" class="input-control">
+                <option value="all">All Categories</option>
+              </select>
+            </div>
+            <div class="form-field">
+              <label>Vendor</label>
+              <select id="filterVendor" class="input-control">
+                <option value="all">All Vendors</option>
+              </select>
+            </div>
+            <div class="filter-toggles">
+              <label class="checkbox-label">
+                <input id="filterAnomaliesOnly" type="checkbox" />
+                Anomalies Only
+              </label>
+              <button id="downloadCsvBtn" type="button" class="btn-outline btn-sm">Download CSV</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="kpi-grid-4">
+          <div class="kpi-card">
+            <div class="kpi-label">Total Spend</div>
+            <div id="kpiTotalSpend" class="kpi-value">—</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Invoices</div>
+            <div id="kpiInvoiceCount" class="kpi-value">—</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Average Invoice</div>
+            <div id="kpiAvgInvoice" class="kpi-value">—</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Flagged Anomalies</div>
+            <div id="kpiAnomalies" class="kpi-value">—</div>
+          </div>
+        </div>
+
+        <div class="two-col-grid">
+          <div class="card chart-card">
+            <h3 id="chartCatTitle">Spend by Category</h3>
+            <div id="chartByCategory" class="svg-chart-wrap"></div>
+          </div>
+          <div class="card chart-card">
+            <h3>Category Share</h3>
+            <div id="chartCategoryDonut" class="svg-chart-wrap"></div>
+          </div>
+          <div class="card chart-card">
+            <h3 id="chartTrendTitle">Spend Over Time</h3>
+            <div id="chartByDate" class="svg-chart-wrap"></div>
+          </div>
+          <div class="card chart-card">
+            <h3 id="chartVendorTitle">Top Vendors</h3>
+            <div id="chartTopVendors" class="svg-chart-wrap"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header-row">
+            <h3>Expense Ledger</h3>
+            <div class="inline-controls">
+              <button id="seedDemoBtn" type="button" class="btn-outline btn-sm">Load 22 Demo Receipts</button>
+              <button id="clearDbBtn" type="button" class="btn-danger-outline btn-sm">Clear Ledger</button>
+            </div>
+          </div>
+          <div id="ledgerTableWrap" class="table-wrap"></div>
+        </div>
+      </section>
+
+      <!-- TAB 3: ANOMALIES & DUPLICATES -->
+      <section id="tab-audit" class="tab-panel">
+        <div class="card">
+          <div class="card-header-row">
+            <div>
+              <h2>SciPy Anomaly Detection &amp; Duplicate Audit</h2>
+              <p class="muted">Z-score &amp; Tukey IQR fences + Kruskal-Wallis / ANOVA category tests</p>
+            </div>
+            <button id="persistAnomaliesBtn" class="btn-primary">Persist Anomaly Flags</button>
+          </div>
+
+          <div class="audit-controls-grid">
+            <div class="form-field">
+              <label>Z-Score Threshold: <strong id="zValLabel">2.5</strong></label>
+              <input id="zThreshold" type="range" min="1.5" max="4.0" step="0.1" value="2.5" />
+            </div>
+            <div class="form-field">
+              <label>IQR Multiplier: <strong id="iqrValLabel">1.5</strong></label>
+              <input id="iqrMultiplier" type="range" min="1.0" max="3.0" step="0.1" value="1.5" />
+            </div>
+            <div class="form-field">
+              <label>Hypothesis Test</label>
+              <select id="hypothesisSelect" class="input-control">
+                <option value="kruskal">Kruskal-Wallis (Non-parametric)</option>
+                <option value="anova">One-Way ANOVA</option>
+              </select>
+            </div>
+          </div>
+
+          <div id="hypothesisBanner" class="banner banner-info" style="margin-top: 0.75rem;"></div>
+          <div id="persistMsg" class="banner banner-success hidden" style="margin-top: 0.5rem;"></div>
+        </div>
+
+        <div class="card">
+          <h3>Flagged Anomalies</h3>
+          <div id="anomaliesList"></div>
+        </div>
+
+        <div class="card">
+          <h3>Duplicate Invoices (O(1) HashMap Check)</h3>
+          <div id="duplicatesList"></div>
+        </div>
+      </section>
+
+      <!-- TAB 4: AI ASSISTANT -->
+      <section id="tab-chat" class="tab-panel">
+        <div class="card">
+          <h2>Ask Questions About Your Expenses</h2>
+          <p class="muted" style="margin-bottom: 0.85rem;">NLTK tokenization, lemmatization &amp; entity extraction over SQLite</p>
+          <div class="prompt-chips-grid">
+            <button class="chip-btn" data-query="How much did I spend on travel in October?">How much did I spend on travel in October?</button>
+            <button class="chip-btn" data-query="Top 5 vendors">Top 5 vendors</button>
+            <button class="chip-btn" data-query="Show suspicious invoices">Show suspicious invoices</button>
+            <button class="chip-btn" data-query="Monthly spending summary">Monthly spending summary</button>
+          </div>
+        </div>
+
+        <div id="chatMessages" class="chat-stream"></div>
+
+        <form id="chatForm" class="chat-input-bar">
+          <input id="chatInput" type="text" class="input-control" placeholder="Ask about spending, categories, vendors, or anomalies..." required />
+          <button type="submit" class="btn-primary">Ask</button>
+        </form>
+      </section>
+    </main>
+
+    <!-- Mobile Bottom Navigation -->
+    <nav class="mobile-bottom-nav" aria-label="Mobile Navigation">
+      <button class="mobile-nav-btn active" data-tab="scan">
+        <span class="nav-ico">📷</span>
+        <span>Scan</span>
+      </button>
+      <button class="mobile-nav-btn" data-tab="analytics">
+        <span class="nav-ico">📊</span>
+        <span>Analytics</span>
+      </button>
+      <button class="mobile-nav-btn" data-tab="audit">
+        <span class="nav-ico">🛡️</span>
+        <span>Audit</span>
+      </button>
+      <button class="mobile-nav-btn" data-tab="chat">
+        <span class="nav-ico">💬</span>
+        <span>AI Chat</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Install / Custom Workspace Modals -->
+  <div id="modalBackdrop" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="card-header-row">
+        <h3 id="modalTitle">Modal</h3>
+        <button id="closeModalBtn" class="btn-outline btn-sm">✕</button>
+      </div>
+      <div id="modalBody" style="margin-top: 0.75rem;"></div>
+    </div>
+  </div>
+
+  <div id="chartTooltip" class="chart-tooltip hidden"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>
